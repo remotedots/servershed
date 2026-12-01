@@ -75,6 +75,9 @@ class Edge(Widget):
         return Text(fill * self.size.width, style=SELECTED_BG)
 
 
+PANE_HEIGHT = "30%"         # ssh pane below the app (tmux split), share of the window
+
+
 class FindingItem(ListItem):
     """One finding: the edge line above it, then the finding itself."""
 
@@ -273,7 +276,7 @@ class ServershedApp(App):
             return
         if os.environ.get("TMUX") and shutil.which("tmux"):
             # session in a split below; the TUI keeps running above
-            subprocess.run(["tmux", "split-window", "-v", "-l", "40%",
+            subprocess.run(["tmux", "split-window", "-v", "-l", PANE_HEIGHT,
                             "ssh", asset.ssh], check=False)
             return
         with self.suspend():
