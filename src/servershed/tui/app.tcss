@@ -61,7 +61,7 @@ FooterKey .footer-key--key {
 
 #estate > .option-list--option-highlighted,
 #estate:focus > .option-list--option-highlighted {
-    background: #1D3A57;
+    background: #2E4F70;
     color: #E0E0E0;
     text-style: none;
 }
