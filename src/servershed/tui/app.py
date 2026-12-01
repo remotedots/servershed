@@ -54,9 +54,8 @@ SELECTED_BG = "#2E3644"     # same as `#findings .finding` selected in app.tcss
 
 class Edge(Widget):
     """The line between two findings. Next to the selected one it draws half a line of
-    its background (▄ above it, ▀ below it): terminals have no half-line padding, block
-    characters fake it. The fill runs under the bar's column too (a cell has only two
-    colours, so a half bar there would leave a notch); the bar spans the text rows."""
+    its background (▄ above it, ▀ below it): terminals have no half-line padding,
+    block characters fake it."""
     DEFAULT_CSS = "Edge { height: 1; background: transparent; }"
 
     def __init__(self, **kw) -> None:

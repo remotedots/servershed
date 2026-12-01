@@ -116,7 +116,7 @@ FooterKey .footer-key--key {
 
 #findings {
     height: auto;
-    padding: 0 4 0 3;          /* 3 + the 1-cell left bar = the facts' 4 */
+    padding: 0 4 0 3;          /* 3 + the box's 1-cell padding = the facts' 4 */
     background: transparent;
 }
 
@@ -136,17 +136,35 @@ FooterKey .footer-key--key {
     padding: 0;
 }
 
+/* the selected finding: a background box, half a line taller than its text (the Edge
+   lines above and below, app.py) */
 #findings .finding {
     background: transparent;
-    border-left: blank;         /* keeps the width the same when selected */
-    padding: 0 1 0 0;
+    padding: 0 1 0 1;
+    /* the "copy" link: light blue like the watched sites, underline on hover */
+    link-color: #7FB4E0;
+    link-background: transparent;
+    link-style: none;
+    link-color-hover: #7FB4E0;
+    link-background-hover: transparent;
+    link-style-hover: underline;
 }
 
 #findings > ListItem.-highlight .finding {
-    background: #2E3644;        /* = SELECTED_BG in app.py (the half lines) */
-    border-left: solid #7FB4E0;
+    background: #2E3644;            /* = SELECTED_BG in app.py */
 }
 
 #findings:focus {
     background-tint: transparent;
+}
+
+/* ---------- notifications (Textual toasts) ---------- */
+/* one blank line between a toast and the footer (Textual's 1 only clears the footer) */
+ToastRack {
+    margin-bottom: 2;
+}
+
+/* lighter than the terminal background: the findings selection colour */
+Toast {
+    background: #2E3644;
 }
