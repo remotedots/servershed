@@ -3,7 +3,10 @@
 # (and `p` paste a finding's command into it). servershed itself also runs without
 # tmux; then `s` opens ssh full screen instead.
 #
-#   scripts/servershed-tmux [servershed args...]
+#   scripts/servershed-tmux [--watch] [servershed args...]
+#
+#   --watch   development: servershed --dev (app.tcss reloads live) under watchfiles,
+#             which restarts it when a .py or .sh file in src/ is saved
 #
 # Already inside tmux: just runs servershed in the current pane.
 # A running "servershed" session is re-attached instead of started twice.
@@ -11,17 +14,31 @@
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-cmd=${SERVERSHED:-}
-if [ -z "$cmd" ]; then
-  if [ -x "$here/.venv/bin/servershed" ]; then cmd="$here/.venv/bin/servershed"
-  elif command -v servershed >/dev/null 2>&1; then cmd=servershed
-  else echo "servershed-tmux: servershed not found (no $here/.venv, nothing on PATH)" >&2; exit 1
+
+find_cmd() {   # $1 = program name: the repo's .venv first, then PATH
+  if [ -x "$here/.venv/bin/$1" ]; then echo "$here/.venv/bin/$1"
+  elif command -v "$1" >/dev/null 2>&1; then echo "$1"
+  else echo "servershed-tmux: $1 not found (no $here/.venv, nothing on PATH)" >&2; exit 1
   fi
-fi
+}
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+cmd=${SERVERSHED:-$(find_cmd servershed)}
 command -v tmux >/dev/null 2>&1 || { echo "servershed-tmux: tmux is not installed" >&2; exit 1; }
 
+if [ "${1:-}" = "--watch" ]; then
+  shift
+  watch=$(find_cmd watchfiles)
+  # watchfiles takes the command as one string: quote every part of it
+  line="$(quote "$cmd") --dev"
+  for a in "$@"; do line="$line $(quote "$a")"; done
+  set -- "$watch" --filter servershed.devtools.CodeFilter "$line" "$here/src"
+else
+  set -- "$cmd" "$@"
+fi
+
 if [ -n "${TMUX:-}" ]; then
-  exec "$cmd" "$@"
+  exec "$@"
 fi
 
 session=servershed
@@ -29,4 +46,4 @@ if tmux has-session -t "=$session" 2>/dev/null; then
   exec tmux attach-session -t "=$session"
 fi
 # the inventory path and other arguments are relative to where we were started
-exec tmux new-session -s "$session" -c "$PWD" "$cmd" "$@"
+exec tmux new-session -s "$session" -c "$PWD" "$@"
