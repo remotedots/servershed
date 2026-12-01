@@ -35,6 +35,7 @@ def _uptime(s: str | None) -> str:
 # finding is about it (FACT_OF), otherwise plain. So a coloured fact always has a finding below.
 FACT_OF = {
     "reboot-pending": "kernel",
+    "grub-pin": "kernel",
     "os-eol": "os",
     "systemd": "systemd",
     "systemd-oneoff": "systemd",

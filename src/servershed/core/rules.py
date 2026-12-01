@@ -45,12 +45,13 @@ def kernel_split(release: str) -> tuple[tuple[int, ...], str]:
     return tuple(int(x) for x in re.split(r"[.-]", m.group(1))), m.group(2)
 
 
-def newer_kernels(r: ProbeResult) -> list[str]:
-    """Installed kernels of the running flavor that are newer than the running one, oldest first."""
-    running = r.get("kernel")
-    if not running:
+def newer_kernels(r: ProbeResult, than: str | None = None) -> list[str]:
+    """Installed kernels of the same flavor that are newer than `than` (default: the
+    running one), oldest first."""
+    ref = than or r.get("kernel")
+    if not ref:
         return []
-    key, flavor = kernel_split(running)
+    key, flavor = kernel_split(ref)
     if not key:
         return []
     newer = [k for k in set(r.all("kernel_installed"))
@@ -73,36 +74,70 @@ def _days(r: ProbeResult) -> int | None:
 
 # ---------- rules ----------
 def reboot_pending(asset: Asset, r: ProbeResult) -> list[Finding]:
-    """A newer kernel is installed than the one running, or the system asks for a reboot
-    (/var/run/reboot-required). With GRUB pinned to an older kernel a plain reboot would
-    boot the old one again, so the command boots the newest one once (grub-reboot); the
-    pin stays, so a failed boot falls back to the known-good kernel on the next reset."""
+    """The kernel GRUB will boot is newer than the running one, or the system asks for a
+    reboot (/var/run/reboot-required). GRUB boots the newest installed kernel, or the one
+    GRUB_DEFAULT pins. A pin is always deliberate (e.g. a regression in newer kernels),
+    so a newer kernel beyond the pin is no pending reboot; grub_pin covers that."""
     if asset.kind is not Kind.vps:          # shared hosting: the provider reboots
         return []
-    newer = newer_kernels(r)
+    running = r.get("kernel") or "?"
+    pinned = grub_pinned_kernel(r)
+    if pinned:
+        target = pinned if kernel_split(pinned)[0] > kernel_split(running)[0] else None
+    else:
+        newer = newer_kernels(r)
+        target = newer[-1] if newer else None
     flagged = bool(r.get("reboot_required"))
-    if not newer and not flagged:
+    if not target and not flagged:
         return []
 
-    running = r.get("kernel") or "?"
     why = []
-    if newer:
-        why.append(f"running {running}, {newer[-1]} installed")
+    if target:
+        why.append(f"running {running}, " +
+                   (f"GRUB pinned to {target}" if pinned else f"{target} installed"))
     if flagged:
         why.append("reboot-required flag set")
     days = _days(r)
     if days is not None:
         why.append(f"up {days} day{'' if days == 1 else 's'}")
+    action = f"reboot into {target}" if target else "reboot"
+    return [Finding("reboot-pending", "warn", "reboot pending", "; ".join(why),
+                    "sudo systemctl reboot", action)]
 
-    cmd = "sudo systemctl reboot"
-    action = f"reboot into {newer[-1]}" if newer else "reboot"
+
+def grub_pin(asset: Asset, r: ProbeResult) -> list[Finding]:
+    """GRUB_DEFAULT pins a kernel, deliberately (a regression in newer ones). Says when
+    the pin no longer works (kernel removed: GRUB boots its first entry, likely the
+    regressed newest), when a newer kernel ran but the next reboot returns to the pin,
+    and when a newer kernel is installed that may have the fix: a one-shot test boot."""
+    if asset.kind is not Kind.vps:
+        return []
     pinned = grub_pinned_kernel(r)
-    if newer and pinned and pinned != newer[-1]:
-        why.append(f"GRUB pinned to {pinned}")
+    installed = set(r.all("kernel_installed"))
+    if not pinned or not installed:       # no /boot/vmlinuz-* list: can't tell
+        return []
+    running = r.get("kernel") or ""
+    edit = "sudoedit /etc/default/grub"
+    if pinned not in installed:
+        return [Finding("grub-pin", "warn", "GRUB pin points to a removed kernel",
+                        f"GRUB_DEFAULT names {pinned}, which is no longer installed; "
+                        f"GRUB boots its first entry instead", edit,
+                        "pin an installed kernel in GRUB_DEFAULT, then sudo update-grub")]
+    if kernel_split(running)[1] == kernel_split(pinned)[1] \
+            and kernel_split(running)[0] > kernel_split(pinned)[0]:
+        return [Finding("grub-pin", "info", f"running {running}, GRUB pinned to {pinned}",
+                        f"the next reboot goes back to {pinned}", edit,
+                        f"if {running} works, pin it in GRUB_DEFAULT, then sudo update-grub")]
+    newer = newer_kernels(r, pinned)
+    if running == pinned and newer:
         entry = (r.get("grub_default") or "").replace(pinned, newer[-1])
-        cmd = f"sudo grub-reboot {shlex.quote(entry)} && sudo systemctl reboot"
-        action += " once (the GRUB pin stays as fallback)"
-    return [Finding("reboot-pending", "warn", "reboot pending", "; ".join(why), cmd, action)]
+        return [Finding("grub-pin", "info", f"GRUB pinned to {pinned}",
+                        f"{newer[-1]} is installed and may fix the regression; "
+                        f"the pinned kernel gets no more fixes",
+                        f"sudo grub-reboot {shlex.quote(entry)} && sudo systemctl reboot",
+                        f"to test it: reboots now into {newer[-1]} once; "
+                        f"reboot again to return to {pinned}")]
+    return []
 
 
 def _ago(d: date, today: date) -> str:
@@ -280,6 +315,7 @@ def containers(asset: Asset, r: ProbeResult) -> list[Finding]:
 RULES: list[Callable[[Asset, ProbeResult], list[Finding]]] = [
     os_end_of_life,
     reboot_pending,
+    grub_pin,
     systemd_failed,
     apt_updates,
     containers,

@@ -34,7 +34,7 @@ def test_tui_loads_and_navigates(monkeypatch):
             assert "Debian GNU/Linux 12" in screen        # detail of vps-main
             assert "6.1.0-54-amd64" in screen and "(GRUB pinned)" in screen
             assert "6.1.0-56-amd64" in screen                  # newer kernel listed
-            assert "reboot pending" in screen and "grub-reboot" in screen
+            assert "GRUB pinned to 6.1.0-54-amd64" in screen and "grub-reboot" in screen
             await pilot.press("v")          # raw view
             await pilot.pause()
             assert "probe_done=1" in app.export_screenshot()
