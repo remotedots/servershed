@@ -5,10 +5,11 @@ Local, read-only overview of VPSes and shared-hosting accounts. TUI first (Textu
 ![servershed design mockup: client and site tree on the left, findings with suggested commands on the right, an SSH session in a tmux pane below](docs/mockup.png)
 
 *Design mockup with fictional data: this is where servershed is heading, not what it looks like today.
-Findings with suggested commands and the `p` paste into a tmux pane are not built yet.*
+The `p` paste of a finding's command into the ssh pane is not built yet.*
 
     python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
     .venv/bin/servershed                 # TUI: r refresh, R refresh all, s ssh, v raw facts, q quit
+    scripts/servershed-tmux              # same, in its own tmux session: s opens ssh in a pane below
     .venv/bin/servershed --dev           # same, app.tcss reloads live on save
     .venv/bin/watchfiles --filter servershed.devtools.CodeFilter '.venv/bin/servershed --dev' src
                                          # restart on .py/.sh saves; app.tcss stays live
