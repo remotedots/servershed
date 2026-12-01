@@ -17,6 +17,7 @@ from .inventory import Asset, Kind
 Severity = Literal["info", "warn", "fail"]
 RANK = {"info": 0, "warn": 1, "fail": 2}
 SOON = 180          # days before an end date that a warning starts
+DRUPAL_SOON = 60    # Drupal ends a minor branch every six months: a shorter warning
 
 
 def _today() -> date:      # tests patch this
@@ -429,12 +430,16 @@ def wordpress_versions(asset: Asset, r: ProbeResult) -> list[Finding]:
 def drupal_versions(asset: Asset, r: ProbeResult) -> list[Finding]:
     """Each Drupal install against updates.drupal.org (cached a day, core/latest.py).
     Drupal marks releases with known vulnerabilities "Insecure" (■); a branch outside
-    the supported ones gets no fixes (■); a newer bug-fix release in the branch is (i).
+    the supported ones, or past its end date (endoflife.date), gets no fixes (■); a
+    branch ending within DRUPAL_SOON days is (▲); a newer bug-fix release is (i).
     The command assumes the usual composer layout (docroot <project>/web)."""
-    data = (latest.current() or {}).get("drupal")
+    cached = latest.current() or {}
+    data = cached.get("drupal")
     if not data or not data.get("supported"):
         return []
     supported, tops = data["supported"], data["branch_latest"]
+    ends = cached.get("drupal_eol") or {}
+    today = _today()
     insecure = set(data.get("insecure", []))
     out = []
     for path, ver in _cms_sites(r, "drupal"):
@@ -461,6 +466,26 @@ def drupal_versions(asset: Asset, r: ProbeResult) -> list[Finding]:
                 "drupal", "fail", f"Drupal {ver} is marked insecure",
                 f"{path}: known security issues, fixed in {top}", cmd,
                 f"update to {top} (composer), then run the database updates"))
+        elif b in ends and (date.fromisoformat(ends[b]) - today).days <= DRUPAL_SOON:
+            end = date.fromisoformat(ends[b])
+            major = int(b.split(".")[0])
+            later = sorted((s for s in supported if latest.vkey(s) > latest.vkey(b)
+                            and not (s in ends and date.fromisoformat(ends[s]) <= end)),
+                           key=latest.vkey)
+            same = [s for s in later if int(s.split(".")[0]) == major]
+            if same:
+                action, step_cmd = f"update to {tops.get(same[0], same[0])}", cmd
+            elif later:
+                action = f"upgrade to Drupal {later[0].split('.')[0]} (a major upgrade)"
+                step_cmd = None
+            else:
+                action, step_cmd = "upgrade to a supported Drupal release", None
+            past = today >= end
+            out.append(Finding(
+                "drupal", "fail" if past else "warn",
+                f"Drupal {b} support {'ended' if past else 'ends'} {end}",
+                f"{path}: security support {'ended' if past else 'ends'} {end} "
+                f"({_ago(end, today)})", step_cmd, action))
         elif latest.vkey(ver) < latest.vkey(top):
             out.append(Finding(
                 "drupal", "info", f"Drupal {top} available",

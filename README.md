@@ -21,8 +21,9 @@ The `p` paste of a finding's command into the ssh pane is not built yet.*
 Rule: the tool never changes a host. The probe is POSIX sh, no sudo, piped over the
 system `ssh` (uses ~/.ssh/config). Assets with `kind: external` / `probe: false` are never ssh'd.
 
-The only other network access: once a day the TUI asks api.wordpress.org and
-updates.drupal.org for the current WordPress and Drupal releases (public data only,
+The only other network access: once a day the TUI asks api.wordpress.org,
+updates.drupal.org and endoflife.date for the current WordPress and Drupal releases
+and Drupal's end-of-support dates (public data only,
 nothing about your hosts is sent), cached in `~/.cache/servershed/latest.json`.
 Offline, the last cached answer is used.
 

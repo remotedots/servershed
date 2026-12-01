@@ -9,6 +9,8 @@ answer is used (however old); without any cache the WordPress / Drupal rules sta
              security fixes ("autoupdate" offers)
   Drupal     https://updates.drupal.org/release-history/drupal/current
              supported branches + every release, with "Insecure" / "Security update" terms
+             https://endoflife.date/api/drupal.json
+             end of security support per branch (drupal.org's feed has no dates)
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ import httpx
 
 WORDPRESS_URL = "https://api.wordpress.org/core/version-check/1.7/"
 DRUPAL_URL = "https://updates.drupal.org/release-history/drupal/current"
+DRUPAL_EOL_URL = "https://endoflife.date/api/drupal.json"
 MAX_AGE = 24 * 3600         # seconds
 TIMEOUT = 15
 
@@ -82,6 +85,16 @@ def parse_drupal(xml: bytes | str) -> dict:
     return {"supported": supported, "branch_latest": branch_latest, "insecure": insecure}
 
 
+def parse_endoflife(cycles: list) -> dict[str, str]:
+    """endoflife.date cycles -> {branch: 'YYYY-MM-DD'} for those with an end date."""
+    out = {}
+    for c in cycles:
+        eol = c.get("eol")
+        if c.get("cycle") and isinstance(eol, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", eol):
+            out[str(c["cycle"])] = eol
+    return out
+
+
 # ---------- cache ----------
 _current: dict | None = None
 _loaded = False
@@ -132,6 +145,13 @@ async def refresh(force: bool = False) -> dict | None:
             new["drupal"] = parse_drupal(r.content)
             got = True
         except (httpx.HTTPError, ET.ParseError):
+            pass
+        try:
+            r = await client.get(DRUPAL_EOL_URL)
+            r.raise_for_status()
+            new["drupal_eol"] = parse_endoflife(r.json())
+            got = True
+        except (httpx.HTTPError, ValueError, AttributeError):
             pass
     if got:
         new["fetched"] = time.time()
