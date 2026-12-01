@@ -10,6 +10,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
+from textual.widget import Widget
 from textual.widgets import Footer, Header, ListItem, ListView, OptionList, Static
 from textual.widgets.option_list import Option
 
@@ -48,12 +49,44 @@ def status(asset: Asset, r: ProbeResult | None) -> str:
     return "ok"
 
 
+SELECTED_BG = "#2E3644"     # same as `#findings .finding` selected in app.tcss
+SELECTED_BAR = "#7FB4E0"
+
+
+class Edge(Widget):
+    """The line between two findings. Next to the selected one it draws half a line of
+    its background (▄ above it, ▀ below it), with the left bar as a half line (╷ / ╵):
+    terminals have no half-line padding, block characters fake it."""
+    DEFAULT_CSS = "Edge { height: 1; background: transparent; }"
+
+    def __init__(self, **kw) -> None:
+        super().__init__(**kw)
+        self.mode = ""                      # "above" the selected one, "below" it, or ""
+
+    def set_mode(self, mode: str) -> None:
+        if mode != self.mode:
+            self.mode = mode
+            self.refresh()
+
+    def render(self) -> Text:
+        if not self.mode:
+            return Text("")
+        bar, fill = ("╷", "▄") if self.mode == "above" else ("╵", "▀")
+        t = Text(bar, style=SELECTED_BAR)
+        t.append(fill * max(self.size.width - 1, 0), style=SELECTED_BG)
+        return t
+
+
 class FindingItem(ListItem):
-    """One finding in the list below the facts."""
+    """One finding: the edge line above it, then the finding itself."""
 
     def __init__(self, finding) -> None:
-        super().__init__(Static(detail.finding_view(finding), classes="finding"))
+        super().__init__()
         self.finding = finding
+
+    def compose(self) -> ComposeResult:
+        yield Edge()
+        yield Static(detail.finding_view(self.finding), classes="finding")
 
 
 class ServershedApp(App):
@@ -91,6 +124,7 @@ class ServershedApp(App):
             yield Static(id="detail")
             yield Static(detail.FINDINGS_RULE, id="findings-rule")
             yield ListView(id="findings")
+            yield Edge(id="findings-end")       # half line below the last finding
         yield Footer()
 
     def _options(self) -> list[Option]:
@@ -145,16 +179,29 @@ class ServershedApp(App):
         self.findings, self._findings_of = found, name
         lv = self.query_one("#findings", ListView)
         await lv.clear()
-        self.query_one("#findings-rule").display = bool(found)
+        for w in ("#findings-rule", "#findings-end"):
+            self.query_one(w).display = bool(found)
         lv.display = bool(found)
         if not found:
             return
         await lv.extend(FindingItem(f) for f in found)
         lv.index = min(self.finding_index.get(name, 0), len(found) - 1)
+        self._update_edges()
+
+    def _update_edges(self) -> None:
+        """Half lines around the selected finding: its own edge line above it, the next
+        finding's (or the end line) below it."""
+        lv = self.query_one("#findings", ListView)
+        idx = lv.index
+        edges = [item.query_one(Edge) for item in lv.query(FindingItem)]
+        edges.append(self.query_one("#findings-end", Edge))
+        for i, e in enumerate(edges):
+            e.set_mode("above" if i == idx else "below" if idx is not None and i == idx + 1 else "")
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
         if self._findings_of is not None and event.list_view.index is not None:
             self.finding_index[self._findings_of] = event.list_view.index
+        self._update_edges()
 
     def on_key(self, event) -> None:
         """Esc in the findings list: back to the sidebar."""

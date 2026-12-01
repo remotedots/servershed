@@ -120,7 +120,12 @@ FooterKey .footer-key--key {
     background: transparent;
 }
 
-/* the item itself stays plain; the finding inside gets the selection look */
+#findings-end {
+    margin: 0 4 1 3;
+}
+
+/* the item itself stays plain; the finding inside gets the selection look. The blank
+   line between findings is the Edge widget (half-line padding, see app.py) */
 #findings > ListItem,
 #findings > ListItem:hover,
 #findings > ListItem.-highlight,
@@ -134,12 +139,11 @@ FooterKey .footer-key--key {
 #findings .finding {
     background: transparent;
     border-left: blank;         /* keeps the width the same when selected */
-    padding: 1 1 1 0;           /* a full line above and below: the selection's padding,
-                                   and the gap between findings (two lines) */
+    padding: 0 1 0 0;
 }
 
 #findings > ListItem.-highlight .finding {
-    background: #2E3644;
+    background: #2E3644;        /* = SELECTED_BG in app.py (the half lines) */
     border-left: solid #7FB4E0;
 }
 
