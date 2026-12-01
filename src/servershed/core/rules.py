@@ -218,10 +218,71 @@ def systemd_failed(asset: Asset, r: ProbeResult) -> list[Finding]:
     return out
 
 
+def apt_updates(asset: Asset, r: ProbeResult) -> list[Finding]:
+    """Pending apt updates (simulated `apt-get -s upgrade`, no root). Security updates
+    are a warning; other updates only info (no status change). The counts are as of the
+    host's last `apt update`, so they can be low; the command refreshes first.
+    Shared hosting: the provider's packages, not ours."""
+    if asset.kind is not Kind.vps:
+        return []
+    try:
+        up = int(r.get("apt_upgradable") or 0)
+        sec = int(r.get("apt_security") or 0)
+    except ValueError:
+        return []
+    if not up and not sec:
+        return []
+    cmd = "sudo apt update && sudo apt upgrade"
+    if sec:
+        return [Finding("apt-security", "warn",
+                        f"{sec} security update{'s' if sec > 1 else ''} pending",
+                        f"{sec} of {up} upgradable packages come from the security archive",
+                        cmd, "install the updates (check for a pending reboot afterwards)")]
+    return [Finding("apt", "info", f"{up} update{'s' if up > 1 else ''} available",
+                    "no security updates among them", cmd, "install when convenient")]
+
+
+BAD_CONTAINER_STATES = ("unhealthy", "restarting", "exited", "dead")
+
+
+def container_trouble(line: str) -> str | None:
+    """A docker ps line "<name> <image> <status...>" -> the state that needs attention
+    ("unhealthy", "restarting", "exited", "dead"), or None."""
+    status = (line.split(" ", 2) + ["", ""])[2].lower()
+    return next((w for w in BAD_CONTAINER_STATES if w in status), None)
+
+
+def containers(asset: Asset, r: ProbeResult) -> list[Finding]:
+    """One warning per container that is unhealthy, restarting, stopped or dead. The
+    command shows why: the health check log for an unhealthy one, the logs otherwise.
+    docker runs without sudo here (the probe only sees containers when our user may)."""
+    out = []
+    for line in r.all("container"):
+        state = container_trouble(line)
+        if not state:
+            continue
+        name, _, rest = line.partition(" ")
+        status = rest.partition(" ")[2]
+        q = shlex.quote(name)
+        if state == "unhealthy":
+            cmd = ("docker inspect --format "
+                   "'{{range .State.Health.Log}}{{.End}} {{.ExitCode}} {{.Output}}{{end}}' " + q)
+            action = "see which health check fails and why"
+        else:
+            cmd = f"docker logs --tail 50 {q}"
+            action = {"restarting": "see why it keeps crashing",
+                      "exited": "see why it stopped, then start it again or remove it",
+                      "dead": "see why it died, then remove and recreate it"}[state]
+        out.append(Finding("container", "warn", f"container {name} {state}", status, cmd, action))
+    return out
+
+
 RULES: list[Callable[[Asset, ProbeResult], list[Finding]]] = [
     os_end_of_life,
     reboot_pending,
     systemd_failed,
+    apt_updates,
+    containers,
 ]
 
 

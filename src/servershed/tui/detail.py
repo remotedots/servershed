@@ -9,7 +9,7 @@ from rich.text import Text
 
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client
-from ..core.rules import Finding, evaluate, newer_kernels
+from ..core.rules import Finding, container_trouble, evaluate, newer_kernels
 
 
 KEY_WIDTH = 16          # same key column in every section, so values line up
@@ -38,6 +38,7 @@ FACT_OF = {
     "os-eol": "os",
     "systemd": "systemd",
     "systemd-oneoff": "systemd",
+    "apt-security": "updates",
 }
 SEVERITY_STYLE = {"warn": "yellow", "fail": "red"}
 
@@ -141,15 +142,6 @@ def _columns(values: list[str]) -> Table | Text:
     return t
 
 
-BAD_CONTAINER_STATES = ("exited", "restarting", "unhealthy", "dead")
-
-
-def container_in_trouble(line: str) -> bool:
-    """A docker ps line ("<name> <image> <status...>") whose status needs attention."""
-    status = (line.split(" ", 2) + ["", ""])[2].lower()
-    return any(w in status for w in BAD_CONTAINER_STATES)
-
-
 def _shared_prefix(names: list[str]) -> str:
     """Longest prefix shared by all names that ends at a '-' or '_' (a whole word)."""
     common = names[0]
@@ -164,8 +156,8 @@ def _containers(values: list[str]) -> Table | Text:
     """docker ps lines "<name> <image> <status...>" as name / status / image columns.
     Registry and namespace are dropped from the image (ghcr.io/plausible/x:tag -> x:tag),
     a prefix shared by all names (the compose project, e.g. "plausible-ce-") is dropped,
-    and a stopped, restarting or unhealthy container is shown in yellow (it makes the
-    asset ▲ until the container rule exists)."""
+    and a stopped, restarting or unhealthy container is shown in yellow (the container
+    rule has a finding for each of them)."""
     if not values:
         return Text("")
     t = Table.grid(padding=(0, 2))
@@ -173,6 +165,7 @@ def _containers(values: list[str]) -> Table | Text:
     # the one that gets shortened (ellipsis) when the pane is narrow.
     # name and status get a guaranteed width (their longest value, capped), so when
     # space runs out only the image column is shortened.
+    bad = [container_trouble(v) is not None for v in values]
     rows = [(v.split(" ", 2) + ["", ""])[:3] for v in values]
     prefix = _shared_prefix([r[0] for r in rows]) if len(rows) > 1 else ""
     rows = [((n[len(prefix):] or n), i.rsplit("/", 1)[-1], st) for n, i, st in rows]
@@ -181,9 +174,8 @@ def _containers(values: list[str]) -> Table | Text:
     t.add_column(no_wrap=True, overflow="ellipsis", min_width=name_w, max_width=name_w)
     t.add_column(no_wrap=True, overflow="ellipsis", min_width=status_w, max_width=status_w)
     t.add_column(no_wrap=True, overflow="ellipsis", style="dim")
-    for name, short, status in rows:
-        bad = any(w in status.lower() for w in BAD_CONTAINER_STATES)
-        t.add_row(name, Text(status, style="yellow" if bad else ""), short)
+    for (name, short, status), b in zip(rows, bad):
+        t.add_row(name, Text(status, style="yellow" if b else ""), short)
     return t
 
 
@@ -225,9 +217,7 @@ def _apt(r: ProbeResult) -> Text:
         return Text("")
     if up == "0":
         return Text("up to date")
-    # security updates make the asset ▲ (stand-in until the apt rule exists): same yellow
-    return Text(f"{up} upgradable ({sec or 0} security)",
-                style="yellow" if sec not in (None, "0") else "")
+    return Text(f"{up} upgradable ({sec or 0} security)")   # yellow via FACT_OF
 
 
 FINDING_MARK = {"fail": ("■", "red"), "warn": ("▲", "yellow"), "info": ("i", "dim")}

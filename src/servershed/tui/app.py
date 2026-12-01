@@ -30,7 +30,7 @@ MARK = {
 
 
 def status(asset: Asset, r: ProbeResult | None) -> str:
-    """Worst finding, plus stand-in signals for checks that have no rule yet."""
+    """Status from the worst finding."""
     if not asset.probes:
         return "external"
     if r is None:
@@ -41,10 +41,6 @@ def status(asset: Asset, r: ProbeResult | None) -> str:
     if found and found[0].severity == "fail":
         return "crit"
     if found and found[0].severity == "warn":
-        return "warn"
-    # stand-ins until their rules exist (step 2A)
-    if (r.get("apt_security") not in (None, "0")
-            or any(detail.container_in_trouble(c) for c in r.all("container"))):
         return "warn"
     return "ok"
 
