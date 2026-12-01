@@ -133,8 +133,10 @@ FooterKey .footer-key--key {
 
 #findings > ListItem.-highlight,
 #findings:focus > ListItem.-highlight {
-    background: #30384A;
+    background: #2E3644;
     border-left: solid #7FB4E0;
+    color: ansi_default;
+    text-style: none;           /* like the sidebar: the selection is no bold */
 }
 
 #findings:focus {
