@@ -50,13 +50,13 @@ def status(asset: Asset, r: ProbeResult | None) -> str:
 
 
 SELECTED_BG = "#2E3644"     # same as `#findings .finding` selected in app.tcss
-SELECTED_BAR = "#7FB4E0"
 
 
 class Edge(Widget):
     """The line between two findings. Next to the selected one it draws half a line of
-    its background (▄ above it, ▀ below it), with the left bar as a half line (╷ / ╵):
-    terminals have no half-line padding, block characters fake it."""
+    its background (▄ above it, ▀ below it): terminals have no half-line padding, block
+    characters fake it. The fill runs under the bar's column too (a cell has only two
+    colours, so a half bar there would leave a notch); the bar spans the text rows."""
     DEFAULT_CSS = "Edge { height: 1; background: transparent; }"
 
     def __init__(self, **kw) -> None:
@@ -71,10 +71,8 @@ class Edge(Widget):
     def render(self) -> Text:
         if not self.mode:
             return Text("")
-        bar, fill = ("╷", "▄") if self.mode == "above" else ("╵", "▀")
-        t = Text(bar, style=SELECTED_BAR)
-        t.append(fill * max(self.size.width - 1, 0), style=SELECTED_BG)
-        return t
+        fill = "▄" if self.mode == "above" else "▀"
+        return Text(fill * self.size.width, style=SELECTED_BG)
 
 
 class FindingItem(ListItem):
