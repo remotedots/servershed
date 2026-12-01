@@ -14,7 +14,7 @@ from textual.widget import Widget
 from textual.widgets import Footer, Header, ListItem, ListView, OptionList, Static
 from textual.widgets.option_list import Option
 
-from ..core import collect
+from ..core import collect, latest
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client, Inventory
 from ..core.rules import evaluate
@@ -148,6 +148,7 @@ class ServershedApp(App):
         estate.focus()
         estate.action_first()           # first selectable row = first asset
         self.action_refresh_all()
+        self.run_worker(self._refresh_latest(), group="latest")
         self._update_subtitle()
 
     # ---------- labels / detail ----------
@@ -245,6 +246,13 @@ class ServershedApp(App):
         sel = self._selected()
         if sel and sel[1].name == asset.name:
             self._show()
+
+    async def _refresh_latest(self) -> None:
+        """Latest WordPress / Drupal versions (once a day, cached); then re-evaluate."""
+        before = latest.current()
+        if await latest.refresh() is not before:
+            for _, asset in self.inventory.assets():
+                self._refresh_asset(asset)
 
     def action_refresh_all(self) -> None:
         for _, asset in self.inventory.assets():

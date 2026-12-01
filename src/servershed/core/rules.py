@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Callable, Literal
 
-from . import eol
+from . import eol, latest
 from .collect import ProbeResult
 from .inventory import Asset, Kind
 
@@ -379,6 +379,95 @@ def php_end_of_life(asset: Asset, r: ProbeResult | None) -> list[Finding]:
     return out
 
 
+def _cms_sites(r: ProbeResult, key: str) -> list[tuple[str, str]]:
+    """'wordpress' / 'drupal' facts "<path> <version>" -> (path, version)."""
+    out = []
+    for line in r.all(key):
+        path, _, ver = line.rpartition(" ")
+        if path and ver:
+            out.append((path, ver))
+    return out
+
+
+def wordpress_versions(asset: Asset, r: ProbeResult) -> list[Finding]:
+    """Each WordPress install against api.wordpress.org (cached a day, core/latest.py).
+    Behind within its branch: the newer one is a security / maintenance release (▲).
+    Branch without updates any more: no security fixes (■). Older branch that is fully
+    patched: still gets fixes, a newer major exists (i)."""
+    data = (latest.current() or {}).get("wordpress")
+    if not data or not data.get("latest"):
+        return []
+    newest, branches = data["latest"], data["branches"]
+    out = []
+    for path, ver in _cms_sites(r, "wordpress"):
+        b = latest.branch(ver)
+        top = branches.get(b)
+        cd = f"cd {shlex.quote(path)} && "
+        if top is None:
+            if latest.vkey(ver) >= latest.vkey(newest):
+                continue                # newer than the service knows (pre-release)
+            out.append(Finding(
+                "wordpress", "fail", f"WordPress {ver} gets no security fixes",
+                f"{path}: the {b} branch is no longer maintained; {newest} is current",
+                cd + "wp core update && wp core update-db",
+                f"update to {newest} (backup first; check theme and plugins)"))
+        elif latest.vkey(ver) < latest.vkey(top):
+            out.append(Finding(
+                "wordpress", "warn", f"WordPress {ver} → {top}",
+                f"{path}: {top} is the security and maintenance release of {b}",
+                cd + "wp core update --minor && wp core update-db",
+                "update in wp-admin or with WP-CLI"))
+        elif b != latest.branch(newest):
+            out.append(Finding(
+                "wordpress", "info", f"WordPress {newest} available",
+                f"{path}: {ver} is patched, {b} still gets security fixes",
+                cd + "wp core update && wp core update-db",
+                "update when convenient (backup first; check theme and plugins)"))
+    return out
+
+
+def drupal_versions(asset: Asset, r: ProbeResult) -> list[Finding]:
+    """Each Drupal install against updates.drupal.org (cached a day, core/latest.py).
+    Drupal marks releases with known vulnerabilities "Insecure" (■); a branch outside
+    the supported ones gets no fixes (■); a newer bug-fix release in the branch is (i).
+    The command assumes the usual composer layout (docroot <project>/web)."""
+    data = (latest.current() or {}).get("drupal")
+    if not data or not data.get("supported"):
+        return []
+    supported, tops = data["supported"], data["branch_latest"]
+    insecure = set(data.get("insecure", []))
+    out = []
+    for path, ver in _cms_sites(r, "drupal"):
+        if not re.fullmatch(r"\d+\.\d+\.\d+", ver):
+            continue
+        b = latest.branch(ver)
+        top = tops.get(b, ver)
+        cmd = None
+        if path.rstrip("/").endswith("/web"):
+            project = path.rstrip("/")[:-len("/web")]
+            cmd = (f"cd {shlex.quote(project)} && composer update 'drupal/core-*' "
+                   f"--with-all-dependencies && vendor/bin/drush updatedb")
+        if b not in supported:
+            same = [s for s in supported if s.split(".")[0] == b.split(".")[0]]
+            target = tops.get(max(same or supported, key=latest.vkey) if same
+                              else min(supported, key=latest.vkey), "a supported release")
+            out.append(Finding(
+                "drupal", "fail", f"Drupal {ver}: branch {b} is no longer supported",
+                f"{path}: no security fixes; supported branches are {', '.join(supported)}",
+                cmd if same else None,
+                f"update to {target}" + ("" if same else " (a major upgrade)")))
+        elif ver in insecure:
+            out.append(Finding(
+                "drupal", "fail", f"Drupal {ver} is marked insecure",
+                f"{path}: known security issues, fixed in {top}", cmd,
+                f"update to {top} (composer), then run the database updates"))
+        elif latest.vkey(ver) < latest.vkey(top):
+            out.append(Finding(
+                "drupal", "info", f"Drupal {top} available",
+                f"{path}: bug-fix release of {b}", cmd, "update when convenient"))
+    return out
+
+
 # Rules that need no probe: they also run for external assets and before a probe returns.
 INVENTORY_RULES = [php_end_of_life]
 
@@ -390,6 +479,8 @@ RULES: list[Callable[[Asset, ProbeResult], list[Finding]]] = [
     apt_updates,
     containers,
     php_end_of_life,
+    wordpress_versions,
+    drupal_versions,
 ]
 
 
