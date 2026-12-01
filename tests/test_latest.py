@@ -137,3 +137,11 @@ def test_drupal_branch_end_date(monkeypatch):
     monkeypatch.setattr(rules, "_today", lambda: date(2026, 12, 10))
     [f] = cms(drupal=["site/web 10.6.23"])        # past the date, feed not updated yet
     assert (f.severity, f.title) == ("fail", "Drupal 10.6 support ended 2026-12-09")
+
+
+def test_cache_missing_a_part_is_stale():
+    now = time.time()
+    assert not latest.is_fresh({"fetched": now, "wordpress": {}, "drupal": {}})
+    assert latest.is_fresh({"fetched": now, "wordpress": {}, "drupal": {}, "drupal_eol": {}})
+    assert not latest.is_fresh({"fetched": now - 2 * 86400, "wordpress": {}, "drupal": {},
+                                "drupal_eol": {}})

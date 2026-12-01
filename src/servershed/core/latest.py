@@ -116,8 +116,12 @@ def current() -> dict | None:
     return _current
 
 
+PARTS = ("wordpress", "drupal", "drupal_eol")   # a cache missing one (older servershed) is stale
+
+
 def is_fresh(data: dict | None) -> bool:
-    return bool(data) and time.time() - data.get("fetched", 0) < MAX_AGE
+    return (bool(data) and time.time() - data.get("fetched", 0) < MAX_AGE
+            and all(k in data for k in PARTS))
 
 
 async def refresh(force: bool = False) -> dict | None:
