@@ -18,7 +18,7 @@ from ..core import collect
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client, Inventory
 from ..core.rules import evaluate
-from . import detail
+from . import clipboard, detail
 
 MARK = {
     "pending": ("…", "dim"),
@@ -96,6 +96,7 @@ class ServershedApp(App):
         Binding("r", "refresh", "refresh"),
         Binding("R", "refresh_all", "refresh all"),
         Binding("s", "ssh", "ssh"),
+        Binding("c", "copy_cmd", "copy cmd"),
         Binding("v", "toggle_raw", "raw facts"),
         Binding("q", "quit", "quit"),
     ]
@@ -260,6 +261,21 @@ class ServershedApp(App):
         """Clicked a watched site in the detail pane: open it in the browser."""
         self.open_url(url)
         self.notify(f"opening {url}", timeout=2)
+
+    def action_copy_cmd(self, cmd: str | None = None) -> None:
+        """Copy a finding's command (default: the selected finding's) to the clipboard.
+        Never runs it."""
+        if cmd is None:
+            f = self.selected_finding()
+            cmd = f.cmd if f else None
+        if not cmd:
+            self.notify("no command to copy", severity="warning", timeout=2)
+            return
+        where = clipboard.copy(cmd)
+        if not where:
+            self.copy_to_clipboard(cmd)       # OSC 52: terminals that support it
+            where = ["terminal (OSC 52)"]
+        self.notify(f"copied: {cmd}", title=" + ".join(where), timeout=3)
 
     def action_toggle_raw(self) -> None:
         self.raw = not self.raw

@@ -129,3 +129,31 @@ def test_findings_are_a_selectable_list(monkeypatch):
             assert app.selected_finding() is app.findings[0]
 
     asyncio.run(run())
+
+
+def test_copy_command_by_key_and_click(monkeypatch):
+    from servershed.tui import clipboard
+    monkeypatch.setattr(collect, "probe", fake_probe)
+    copied = []
+    monkeypatch.setattr(clipboard, "copy", lambda text: copied.append(text) or ["clipboard"])
+    inv = inventory.load(ROOT / "inventory.example.yaml")
+
+    async def run():
+        app = tui_app.ServershedApp(inv)
+        async with app.run_test(size=(120, 70)) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            await pilot.press("c")                       # selected (first) finding
+            assert copied == [app.findings[0].cmd]
+            # click the "copy" link of the finding that has the grub-reboot command
+            region = app.query_one("#findings").region
+            spot = next(((x, y) for y in range(region.y, region.bottom)
+                         for x in range(region.x, region.right)
+                         if "copy_cmd" in str(app.screen.get_style_at(x, y).meta.get("@click", ""))
+                         and "grub-reboot" in str(app.screen.get_style_at(x, y).meta["@click"])), None)
+            assert spot, "no copy link for the grub-reboot finding"
+            await pilot.click(offset=spot)
+            await pilot.pause()
+            assert copied[-1].startswith("sudo grub-reboot ")
+
+    asyncio.run(run())

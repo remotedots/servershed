@@ -239,6 +239,8 @@ def finding_view(f: Finding) -> Table:
         body.append(f"\n→ {f.action}", style=ACTION)
     if f.cmd:
         body.append(f"\n$ {f.cmd}", style="dim")
+        body.append("   ")
+        body.append("copy", style=Style(color=ACTION, meta={"@click": f"app.copy_cmd({f.cmd!r})"}))
     t = Table.grid(padding=(0, 2))
     t.add_column(no_wrap=True)
     t.add_column()
