@@ -1,8 +1,9 @@
 """End-of-life dates: operating systems (os-release ID + VERSION_ID) and PHP branches.
 
-A built-in table instead of a live lookup: the dates rarely move and the tool stays offline.
-Source: endoflife.date / the distributions' own pages, checked on CHECKED. Refresh when a
-release is added or a date shifts.
+Live dates from endoflife.date (fetched daily with the WordPress / Drupal data, see
+latest.py) override the built-in tables below; the tables are the fallback for the first
+start and offline use. Source of the tables: endoflife.date / the distributions' own
+pages, checked on CHECKED.
 """
 from __future__ import annotations
 
@@ -76,14 +77,49 @@ def php_branch(version: str | None) -> str | None:
     return f"{m.group(1)}.{m.group(2)}" if m else None
 
 
+def _vkey(version: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", version))
+
+
+def _merged(table: dict[str, Release], product: str, distro: str) -> dict[str, Release]:
+    """The built-in table with endoflife.date's dates on top (where cached), by version."""
+    from . import latest                      # late: latest.py needs nothing from here
+    live = (latest.current() or {}).get(f"eol_{product}") or {}
+    out = dict(table)
+    for cycle, c in live.items():
+        end = c.get("eol")
+        if not end:
+            continue                          # no date (e.g. not released): keep the table's
+        old = table.get(cycle)
+        security = c.get("support") if product != "ubuntu" else end
+        out[cycle] = Release(
+            distro, cycle,
+            (c.get("codename") or "").split(" ")[0].lower() or (old.codename if old else ""),
+            date.fromisoformat(security or end), date.fromisoformat(end),
+            lts=True if product != "ubuntu" else c.get("lts", False))
+    return dict(sorted(out.items(), key=lambda kv: _vkey(kv[0])))
+
+
+def debian() -> dict[str, Release]:
+    return _merged(DEBIAN, "debian", "Debian")
+
+
+def ubuntu() -> dict[str, Release]:
+    return _merged(UBUNTU, "ubuntu", "Ubuntu")
+
+
+def php() -> dict[str, Release]:
+    return _merged(PHP, "php", "PHP")
+
+
 def lookup(os_id: str | None, version: str | None) -> Release | None:
     """Release for an os-release ID/VERSION_ID pair; Raspbian follows its Debian base."""
     if not os_id or not version:
         return None
     if os_id in ("debian", "raspbian"):
-        return DEBIAN.get(version.split(".")[0])
+        return debian().get(version.split(".")[0])
     if os_id == "ubuntu":
-        return UBUNTU.get(version)
+        return ubuntu().get(version)
     return None
 
 

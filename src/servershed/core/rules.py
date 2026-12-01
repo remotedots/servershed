@@ -165,14 +165,15 @@ def os_end_of_life(asset: Asset, r: ProbeResult) -> list[Finding]:
         name = f"Raspbian {rel.version} ({rel.codename})"
 
     if rel.distro == "Ubuntu":
-        target = eol.latest(eol.UBUNTU)
+        target = eol.latest(eol.ubuntu())
         action = f"upgrade to Ubuntu {target.version} LTS ({target.codename})"
         cmd = "sudo do-release-upgrade"
         after = "; after that only Ubuntu Pro (ESM)"
         what = "standard support"
     else:
-        target = eol.latest(eol.DEBIAN)
-        steps = [d for v, d in eol.DEBIAN.items() if int(v) > int(rel.version)]
+        table = eol.debian()
+        target = eol.latest(table)
+        steps = [d for v, d in table.items() if eol._vkey(v) > eol._vkey(rel.version)]
         if os_id == "raspbian":
             action = (f"reinstall with current Raspberry Pi OS (Debian {target.version} "
                       f"based); in-place upgrades are not supported")
@@ -353,11 +354,12 @@ def php_end_of_life(asset: Asset, r: ProbeResult | None) -> list[Finding]:
     from the inventory."""
     today = _today()
     # suggest the oldest branch with two more years of fixes (fewer code changes than the newest)
-    supported = [rel for rel in eol.PHP.values() if (rel.end - today).days >= 730]
+    php_table = eol.php()
+    supported = [rel for rel in php_table.values() if (rel.end - today).days >= 730]
     target = min(supported, key=lambda rel: rel.end).version if supported else None
     out = []
     for branch, rule, where in _php_in_use(asset, r):
-        rel = eol.PHP.get(branch)
+        rel = php_table.get(branch)
         if rel is None:
             continue
         if today < rel.end and (rel.end - today).days > SOON:

@@ -11,6 +11,10 @@ answer is used (however old); without any cache the WordPress / Drupal rules sta
              supported branches + every release, with "Insecure" / "Security update" terms
              https://endoflife.date/api/drupal.json
              end of security support per branch (drupal.org's feed has no dates)
+  Debian, Ubuntu, PHP
+             https://endoflife.date/api/{debian,ubuntu,php}.json
+             end dates per release; they override the built-in tables in eol.py,
+             which stay as the fallback (first start, offline)
 """
 from __future__ import annotations
 
@@ -26,6 +30,8 @@ import httpx
 WORDPRESS_URL = "https://api.wordpress.org/core/version-check/1.7/"
 DRUPAL_URL = "https://updates.drupal.org/release-history/drupal/current"
 DRUPAL_EOL_URL = "https://endoflife.date/api/drupal.json"
+ENDOFLIFE_URL = "https://endoflife.date/api/{}.json"
+CYCLES = ("debian", "ubuntu", "php")      # cached as "eol_<product>"
 MAX_AGE = 24 * 3600         # seconds
 TIMEOUT = 15
 
@@ -95,6 +101,20 @@ def parse_endoflife(cycles: list) -> dict[str, str]:
     return out
 
 
+def parse_cycles(cycles: list) -> dict[str, dict]:
+    """endoflife.date cycles -> {cycle: {codename, support, eol, lts}}; dates as
+    'YYYY-MM-DD' or None (endoflife.date uses true/false where no date applies)."""
+    def day(v):
+        return v if isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else None
+    out = {}
+    for c in cycles:
+        if not c.get("cycle"):
+            continue
+        out[str(c["cycle"])] = {"codename": c.get("codename") or "", "support": day(c.get("support")),
+                                "eol": day(c.get("eol")), "lts": bool(c.get("lts"))}
+    return out
+
+
 # ---------- cache ----------
 _current: dict | None = None
 _loaded = False
@@ -116,7 +136,8 @@ def current() -> dict | None:
     return _current
 
 
-PARTS = ("wordpress", "drupal", "drupal_eol")   # a cache missing one (older servershed) is stale
+# a cache missing one of these (written by an older servershed) is stale
+PARTS = ("wordpress", "drupal", "drupal_eol") + tuple(f"eol_{p}" for p in CYCLES)
 
 
 def is_fresh(data: dict | None) -> bool:
@@ -157,6 +178,14 @@ async def refresh(force: bool = False) -> dict | None:
             got = True
         except (httpx.HTTPError, ValueError, AttributeError):
             pass
+        for product in CYCLES:
+            try:
+                r = await client.get(ENDOFLIFE_URL.format(product))
+                r.raise_for_status()
+                new[f"eol_{product}"] = parse_cycles(r.json())
+                got = True
+            except (httpx.HTTPError, ValueError, AttributeError):
+                pass
     if got:
         new["fetched"] = time.time()
         path = cache_path()
