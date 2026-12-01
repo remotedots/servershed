@@ -122,6 +122,7 @@ FooterKey .footer-key--key {
 
 #findings > ListItem {
     background: transparent;
+    color: ansi_default;        /* terminal text colour, like the facts; same when selected */
     border-left: blank;         /* keeps the width the same when selected */
     padding: 0 1 0 0;
     margin: 0 0 1 0;
@@ -129,6 +130,7 @@ FooterKey .footer-key--key {
 
 #findings > ListItem:hover {
     background: transparent;
+    color: ansi_default;
 }
 
 #findings > ListItem.-highlight,
