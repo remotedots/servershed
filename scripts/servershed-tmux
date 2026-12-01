@@ -43,7 +43,13 @@ fi
 
 session=servershed
 if tmux has-session -t "=$session" 2>/dev/null; then
+  tmux set-option -t "=$session:" status off
   exec tmux attach-session -t "=$session"
 fi
-# the inventory path and other arguments are relative to where we were started
-exec tmux new-session -s "$session" -c "$PWD" "$@"
+# the inventory path and other arguments are relative to where we were started. Created
+# detached at the terminal's size, so its status bar can go first (this session only:
+# the app has its own footer), then attached.
+tmux new-session -d -s "$session" -c "$PWD" -x "$(tput cols 2>/dev/null || echo 80)" \
+  -y "$(tput lines 2>/dev/null || echo 24)" "$@"
+tmux set-option -t "=$session:" status off
+exec tmux attach-session -t "=$session"
