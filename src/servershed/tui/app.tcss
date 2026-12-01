@@ -134,8 +134,8 @@ FooterKey .footer-key--key {
 #findings .finding {
     background: transparent;
     border-left: blank;         /* keeps the width the same when selected */
-    padding: 0 1 0 0;
-    margin: 0 0 1 0;            /* one blank line between findings */
+    padding: 1 1 1 0;           /* a full line above and below: the selection's padding,
+                                   and the gap between findings (two lines) */
 }
 
 #findings > ListItem.-highlight .finding {
