@@ -100,3 +100,32 @@ def test_external_asset_gets_status_from_inventory_rules(monkeypatch):
     monkeypatch.setattr(rules, "_today", lambda: date(2026, 12, 1))
     assert tui_app.status(Asset(name="e", kind="external", php="8.2"), None) == "warn"
     assert tui_app.status(Asset(name="e", kind="external", php="8.4"), None) == "external"
+
+
+def test_findings_are_a_selectable_list(monkeypatch):
+    monkeypatch.setattr(collect, "probe", fake_probe)
+    inv = inventory.load(ROOT / "inventory.example.yaml")
+
+    async def run():
+        app = tui_app.ServershedApp(inv)
+        async with app.run_test(size=(120, 70)) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            first = app.selected_finding()
+            assert first is app.findings[0]                  # first one selected by default
+            await pilot.press("tab")                         # sidebar -> findings
+            assert app.focused.id == "findings"
+            await pilot.press("down")
+            assert app.selected_finding() is app.findings[1]
+            await pilot.press("escape")
+            assert app.focused.id == "estate"
+            # selection is kept per asset
+            await pilot.press("down"); await pilot.pause()   # next asset
+            await pilot.press("up"); await pilot.pause()     # back to vps-main
+            assert app.selected_finding().title == app.findings[1].title
+            # click selects
+            await pilot.click("#findings ListItem", offset=(5, 0))
+            await pilot.pause()
+            assert app.selected_finding() is app.findings[0]
+
+    asyncio.run(run())

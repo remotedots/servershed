@@ -228,31 +228,36 @@ FINDING_MARK = {"fail": ("■", "red"), "warn": ("▲", "yellow"), "info": ("i",
 ACTION = "#7FB4E0"          # same light blue as the sidebar hover
 
 
-def _findings(found: list[Finding]) -> Group | None:
-    """Below the facts, as in the mockup: a "─ findings ───" rule, then per finding
-    mark + what is wrong, "→ what to do" in light blue, "$ command" dimmed."""
-    if not found:
-        return None
+def finding_view(f: Finding) -> Table:
+    """One finding, as in the mockup: mark + what is wrong, "→ what to do" in light
+    blue, "$ command" dimmed. The TUI shows each one as a selectable list item."""
+    mark, style = FINDING_MARK[f.severity]
+    body = Text()
+    body.append(f.title)
+    body.append(f" — {f.reason}", style="dim")
+    if f.action:
+        body.append(f"\n→ {f.action}", style=ACTION)
+    if f.cmd:
+        body.append(f"\n$ {f.cmd}", style="dim")
     t = Table.grid(padding=(0, 2))
     t.add_column(no_wrap=True)
     t.add_column()
-    for i, f in enumerate(found):
-        mark, style = FINDING_MARK[f.severity]
-        body = Text()
-        body.append(f.title)
-        body.append(f" — {f.reason}", style="dim")
-        if f.action:
-            body.append(f"\n→ {f.action}", style=ACTION)
-        if f.cmd:
-            body.append(f"\n$ {f.cmd}", style="dim")
-        if i:
-            t.add_row("", "")
-        t.add_row(Text(mark, style=style), body)
-    rule = Rule(Text("─ findings", style="dim"), align="left", style="bright_black")
-    return Group(Text(""), rule, t)
+    t.add_row(Text(mark, style=style), body)
+    return t
+
+
+FINDINGS_RULE = Rule(Text("─ findings", style="dim"), align="left", style="bright_black")
+
+
+def findings_for(asset: Asset, r: ProbeResult | None, raw: bool = False) -> list[Finding]:
+    """What the findings list below the facts shows (nothing in the raw view)."""
+    if raw:
+        return []
+    return evaluate(asset, r if (r is not None and r.ok) else None)
 
 
 def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = False):
+    """The facts. The findings come below, as list items (finding_view)."""
     head = Text()
     head.append(asset.name, style="bold")
     head.append(f"   {client.name} · {asset.kind.value}")
@@ -269,8 +274,6 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
         parts.append(_section("\nSites", [("php (web)", asset.php),
                                           ("watched sites", _site_links(asset.sites))], styles)
                      or Text(""))
-        if found:
-            parts.append(_findings(found))
         return Group(*parts)
     if r is None:
         parts.append(Text("\nprobing…", style="dim"))
@@ -325,6 +328,5 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
             ("ipv6", _lines(r.all("ipv6"))),
         ]),
     ]
-    sections.append(_findings(found))
     parts += [s for s in sections if s is not None]
     return Group(*parts)

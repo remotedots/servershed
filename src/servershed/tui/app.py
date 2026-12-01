@@ -10,7 +10,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
-from textual.widgets import Footer, Header, OptionList, Static
+from textual.widgets import Footer, Header, ListItem, ListView, OptionList, Static
 from textual.widgets.option_list import Option
 
 from ..core import collect
@@ -69,14 +69,20 @@ class ServershedApp(App):
         self.assets: dict[str, tuple[Client, Asset]] = {
             a.name: (c, a) for c, a in inventory.assets()}
         self.raw = False
+        self.findings: list = []                    # shown in the list, in order
+        self._findings_of: str | None = None        # asset the list belongs to
+        self.finding_index: dict[str, int] = {}     # selected finding per asset
         self._sem = asyncio.Semaphore(concurrency)
 
     # ---------- layout ----------
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield OptionList(*self._options(), id="estate")
-        with VerticalScroll(id="detail-scroll"):
+        # not focusable itself: Tab goes from the sidebar straight to the findings list
+        with VerticalScroll(id="detail-scroll", can_focus=False):
             yield Static(id="detail")
+            yield Static(detail.FINDINGS_RULE, id="findings-rule")
+            yield ListView(id="findings")
         yield Footer()
 
     def _options(self) -> list[Option]:
@@ -120,8 +126,40 @@ class ServershedApp(App):
         if sel is None:
             return
         client, asset = sel
-        self.query_one("#detail", Static).update(
-            detail.render(client, asset, self.results.get(asset.name), self.raw))
+        r = self.results.get(asset.name)
+        self.query_one("#detail", Static).update(detail.render(client, asset, r, self.raw))
+        found = detail.findings_for(asset, r, self.raw)
+        if (asset.name, found) != (self._findings_of, self.findings):
+            self.call_later(self._fill_findings, asset.name, found)
+
+    async def _fill_findings(self, name: str, found: list) -> None:
+        """Rebuild the findings list; the selection stays on the same index per asset."""
+        self.findings, self._findings_of = found, name
+        lv = self.query_one("#findings", ListView)
+        await lv.clear()
+        self.query_one("#findings-rule").display = bool(found)
+        lv.display = bool(found)
+        if not found:
+            return
+        await lv.extend(ListItem(Static(detail.finding_view(f))) for f in found)
+        lv.index = min(self.finding_index.get(name, 0), len(found) - 1)
+
+    def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
+        if self._findings_of is not None and event.list_view.index is not None:
+            self.finding_index[self._findings_of] = event.list_view.index
+
+    def on_key(self, event) -> None:
+        """Esc in the findings list: back to the sidebar."""
+        if event.key == "escape" and self.focused is self.query_one("#findings", ListView):
+            self.query_one("#estate", OptionList).focus()
+            event.stop()
+
+    def selected_finding(self):
+        """The finding the list has selected (what `p` will paste), or None."""
+        lv = self.query_one("#findings", ListView)
+        if lv.index is None or not self.findings or lv.index >= len(self.findings):
+            return None
+        return self.findings[lv.index]
 
     def _update_subtitle(self) -> None:
         counts: dict[str, int] = {}

@@ -107,3 +107,40 @@ FooterKey .footer-key--key {
     link-background-hover: transparent;
     link-style-hover: underline;
 }
+
+/* ---------- findings: a selectable list below the facts (mockup) ---------- */
+#findings-rule {
+    padding: 0 4;
+    background: transparent;
+}
+
+#findings {
+    height: auto;
+    padding: 0 4 1 3;          /* 3 + the 1-cell left border = the facts' 4 */
+    background: transparent;
+}
+
+#findings > ListItem {
+    background: transparent;
+    border-left: blank;         /* keeps the width the same when selected */
+    padding: 0 1 0 0;
+    margin: 0 0 1 0;
+}
+
+#findings > ListItem:hover {
+    background: transparent;
+}
+
+#findings > ListItem.-highlight,
+#findings:focus > ListItem.-highlight {
+    background: #30384A;
+    border-left: solid #7FB4E0;
+}
+
+#findings:focus {
+    background-tint: transparent;
+}
+
+#findings > ListItem > Static {
+    background: transparent;
+}
