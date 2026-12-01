@@ -40,6 +40,9 @@ FACT_OF = {
     "systemd": "systemd",
     "systemd-oneoff": "systemd",
     "apt-security": "updates",
+    "php-eol": "php (web)",
+    "php-eol-fpm": "php-fpm",
+    "php-eol-cli": "php cli",
 }
 SEVERITY_STYLE = {"warn": "yellow", "fail": "red"}
 
@@ -261,7 +264,13 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
 
     if not asset.probes:
         parts.append(Text("\nNot probed over SSH (external / client-owned).", style="dim"))
-        parts.append(_section("\nSites", [("watched sites", _site_links(asset.sites))]) or Text(""))
+        found = evaluate(asset, None)
+        styles = _fact_styles(found)
+        parts.append(_section("\nSites", [("php (web)", asset.php),
+                                          ("watched sites", _site_links(asset.sites))], styles)
+                     or Text(""))
+        if found:
+            parts.append(_findings(found))
         return Group(*parts)
     if r is None:
         parts.append(Text("\nprobing…", style="dim"))
@@ -296,6 +305,7 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
             ("disk", _disk(r)),
         ]),
         _section("\nSoftware", [
+            ("php (web)", asset.php),
             ("php cli", r.get("php_cli")),
             ("php local", r.get("php_local")),
             ("php binaries", _php_bins(php)),
@@ -305,7 +315,7 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
             ("containers", _containers(r.all("container"))),
             ("htaccess php", _lines(r.all("htaccess_php_handler"))),
             ("docroot missing", _lines(r.all("docroot_missing"))),
-        ]),
+        ], styles),
         _section("\nWeb", [
             ("watched sites", _site_links(asset.sites)),
             ("nginx enabled", _lines(r.all("nginx_site"))),

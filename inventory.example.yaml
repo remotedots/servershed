@@ -20,6 +20,7 @@ clients:
         kind: shared
         ssh: kade-shared
         provider: ExampleShared
+        php: "8.4"                   # web PHP as set in the provider panel (ssh can't see it)
         docroot:                     # one path, or a list for several sites
           - /www/htdocs/u000000/kade.example
           - /www/htdocs/u000000/shop.kade.example
@@ -30,4 +31,5 @@ clients:
       - name: nordwerk-vps
         kind: external
         probe: false                 # client-owned: never ssh
+        php: "8.3"
         sites: [nordwerk.example]

@@ -6,7 +6,7 @@
 kv() { printf '%s=%s\n' "$1" "$(printf '%s' "$2" | tr '\n\r' '  ')"; }
 has() { command -v "$1" >/dev/null 2>&1; }
 
-kv probe_version 2
+kv probe_version 3
 kv hostname "$(hostname 2>/dev/null || uname -n)"
 kv kernel "$(uname -r)"
 kv arch "$(uname -m)"
@@ -98,6 +98,12 @@ for p in /usr/bin/php[0-9]*; do
   v=$(phpver "$p") && [ -n "$v" ] && kv php_bin "$n $v"
 done
 for s in /run/php/*.sock; do [ -S "$s" ] && kv php_fpm_sock "${s##*/}"; done
+# where PHP comes from: Debian/Ubuntu package version ("8.2.29-1~deb12u1") or a
+# third-party repo ("...+deb.sury.org+1", "...+0~2025...")
+if has dpkg-query; then
+  dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version}\n' 'php*-fpm' 'php*-cli' 2>/dev/null |
+    awk '$1 == "ii" {print "php_pkg=" $2 " " $3}'
+fi
 
 # web servers and enabled sites
 for w in nginx apache2 httpd caddy; do has "$w" && kv webserver "$w"; done

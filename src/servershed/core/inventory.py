@@ -1,11 +1,12 @@
 """Inventory model: loads and validates inventory.yaml."""
 from __future__ import annotations
 
+import re
 from enum import Enum
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
 class Kind(str, Enum):
@@ -23,13 +24,23 @@ class Asset(BaseModel):
     probe: bool = True
     provider: str | None = None
     docroot: str | list[str] | None = None   # one web root, or a list (several sites per account)
+    php: str | None = None          # web PHP as set in the provider panel ("8.4"); ssh can't see it
     notes: str | None = None
     sites: list[str] = []
+
+    @field_validator("php", mode="before")
+    @classmethod
+    def _php_quoted(cls, v):
+        if isinstance(v, (int, float)):     # YAML 8.10 would read as 8.1
+            raise ValueError(f'quote the PHP branch: php: "{v}"')
+        return v
 
     @model_validator(mode="after")
     def _check(self) -> "Asset":
         if self.kind is Kind.external:
             self.probe = False
+        if self.php is not None and not re.fullmatch(r"\d+\.\d+", str(self.php)):
+            raise ValueError(f"{self.name}: php must be a branch like \"8.4\" (quoted), got {self.php!r}")
         if self.probe and not self.ssh:
             raise ValueError(f"{self.name}: probe is on but no 'ssh' alias given")
         return self

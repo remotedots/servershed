@@ -32,6 +32,9 @@ MARK = {
 def status(asset: Asset, r: ProbeResult | None) -> str:
     """Status from the worst finding."""
     if not asset.probes:
+        found = evaluate(asset, None)
+        if found and found[0].severity in ("fail", "warn"):
+            return "crit" if found[0].severity == "fail" else "warn"
         return "external"
     if r is None:
         return "pending"

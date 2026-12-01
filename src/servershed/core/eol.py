@@ -1,4 +1,4 @@
-"""End-of-life dates for the operating systems the probe sees (os-release ID + VERSION_ID).
+"""End-of-life dates: operating systems (os-release ID + VERSION_ID) and PHP branches.
 
 A built-in table instead of a live lookup: the dates rarely move and the tool stays offline.
 Source: endoflife.date / the distributions' own pages, checked on CHECKED. Refresh when a
@@ -7,9 +7,10 @@ release is added or a date shifts.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from datetime import date
 
-CHECKED = date(2026, 11, 27)
+CHECKED = date(2026, 12, 1)
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,35 @@ UBUNTU = {r.version: r for r in [
     Release("Ubuntu", "25.10", "questing", _D(2026, 7, 9), _D(2026, 7, 9), lts=False),
     Release("Ubuntu", "26.04", "resolute", _D(2031, 5, 31), _D(2031, 5, 31)),
 ]}
+
+
+# PHP (php.net supported-versions; older branches from endoflife.date, checked 2026-12-01):
+# security_end = end of active support, end = end of security support. These dates hold for
+# php.net builds and third-party repos (sury, ondrej); distro packages get backports from
+# the distribution as long as its release is supported (the OS rule covers those).
+PHP = {r.version: r for r in [
+    Release("PHP", "5.6", "", _D(2017, 1, 19), _D(2018, 12, 31)),
+    Release("PHP", "7.0", "", _D(2017, 12, 3), _D(2019, 1, 10)),
+    Release("PHP", "7.1", "", _D(2018, 12, 1), _D(2019, 12, 1)),
+    Release("PHP", "7.2", "", _D(2019, 11, 30), _D(2020, 11, 30)),
+    Release("PHP", "7.3", "", _D(2020, 12, 6), _D(2021, 12, 6)),
+    Release("PHP", "7.4", "", _D(2021, 11, 28), _D(2022, 11, 28)),
+    Release("PHP", "8.0", "", _D(2022, 11, 26), _D(2023, 11, 26)),
+    Release("PHP", "8.1", "", _D(2023, 11, 25), _D(2025, 12, 31)),
+    Release("PHP", "8.2", "", _D(2024, 12, 31), _D(2026, 12, 31)),
+    Release("PHP", "8.3", "", _D(2025, 12, 31), _D(2027, 12, 31)),
+    Release("PHP", "8.4", "", _D(2026, 12, 31), _D(2028, 12, 31)),
+    Release("PHP", "8.5", "", _D(2027, 12, 31), _D(2029, 12, 31)),
+    Release("PHP", "8.6", "", _D(2028, 12, 31), _D(2030, 12, 31)),
+]}
+
+
+def php_branch(version: str | None) -> str | None:
+    """'8.4.27' / '8.4' / '84' (All-Inkl binary names) -> '8.4'."""
+    if not version:
+        return None
+    m = re.match(r"^(\d)\.?(\d+)", version.strip())
+    return f"{m.group(1)}.{m.group(2)}" if m else None
 
 
 def lookup(os_id: str | None, version: str | None) -> Release | None:

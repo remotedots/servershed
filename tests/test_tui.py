@@ -91,3 +91,12 @@ def test_critical_finding_is_red_square_not_cross(monkeypatch):
     assert tui_app.status(vps, r) == "crit"
     assert tui_app.MARK["crit"] == ("■", "red")
     assert tui_app.status(vps, ProbeResult("vps-main", ok=False, error="timeout")) == "fail"
+
+
+def test_external_asset_gets_status_from_inventory_rules(monkeypatch):
+    from datetime import date
+    from servershed.core import rules
+    from servershed.core.inventory import Asset
+    monkeypatch.setattr(rules, "_today", lambda: date(2026, 12, 1))
+    assert tui_app.status(Asset(name="e", kind="external", php="8.2"), None) == "warn"
+    assert tui_app.status(Asset(name="e", kind="external", php="8.4"), None) == "external"
