@@ -7,9 +7,9 @@ Screen {
     layout: horizontal;
 }
 
-/* header: same blue as the selection bar, as in the mockup */
+/* header: the mockup's blue */
 Header, HeaderTitle, HeaderClock, HeaderIcon {
-    background: #2E4F70;
+    background: #1F3A52;
     color: #E0E0E0;
 }
 
