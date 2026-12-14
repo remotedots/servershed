@@ -39,3 +39,15 @@ def test_php_in_inventory_must_be_quoted():
 def test_updates_field_is_validated():
     with pytest.raises(ValueError):
         Asset(name="a", kind="vps", ssh="a", updates="sometimes")
+
+
+def test_missing_inventory_is_a_message_not_a_traceback(monkeypatch, tmp_path, capsys):
+    from servershed.__main__ import main
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("SERVERSHED_INVENTORY", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr("sys.argv", ["servershed", "lint"])
+    assert main() == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"servershed: no inventory at {tmp_path}/config/servershed/inventory.yaml")
+    assert "scripts/servershed" in err

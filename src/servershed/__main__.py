@@ -80,6 +80,15 @@ def main() -> int:
     sub.add_parser("lint", help="validate inventory.yaml").set_defaults(
         func=lambda a: (inventory.load(a.inventory), print("inventory ok"))[1] or 0)
     args = p.parse_args()
+    path = Path(args.inventory)
+    if not path.is_file():
+        print(f"servershed: no inventory at {path}\n"
+              "  looked for: -i FILE, $SERVERSHED_INVENTORY, ./inventory.yaml, "
+              "~/.config/servershed/inventory.yaml\n"
+              "  from a source checkout, start with scripts/servershed (falls back to the "
+              "repo's inventory.yaml);\n"
+              "  to begin one, copy inventory.example.yaml", file=sys.stderr)
+        return 2
     return getattr(args, "func", cmd_tui)(args)
 
 
