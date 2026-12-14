@@ -9,12 +9,12 @@ The `p` paste of a finding's command into the ssh pane is not built yet.*
 
     python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
     .venv/bin/servershed                 # TUI: r refresh, R refresh all, s ssh, v raw facts, q quit
-    scripts/servershed-tmux              # same, in its own tmux session: s opens ssh in a pane below
-    ln -s "$PWD/scripts/servershed" ~/.local/bin/servershed
-                                         # then `servershed [probe|lint]` from any directory:
-                                         # the repo's .venv, the TUI via servershed-tmux, and the
-                                         # repo's inventory.yaml if no other one is found
-    scripts/servershed-tmux --watch      # same, --dev and restart on .py/.sh saves (development)
+                                         # in its own tmux session (if tmux is installed): s opens
+                                         # ssh in a pane below; a second start re-attaches
+    .venv/bin/servershed --no-tmux       # same, in this terminal (s: ssh full screen)
+    ln -s "$PWD/.venv/bin/servershed" ~/.local/bin/servershed
+                                         # then `servershed [probe|lint]` from any directory; from
+                                         # a source checkout the repo's inventory.yaml comes last
     .venv/bin/servershed --dev           # same, app.tcss reloads live on save
     .venv/bin/watchfiles --filter servershed.devtools.CodeFilter '.venv/bin/servershed --dev' src
                                          # restart on .py/.sh saves; app.tcss stays live

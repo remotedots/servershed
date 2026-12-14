@@ -1,6 +1,7 @@
 """servershed entry point.
 
-  servershed                 start the TUI (same as `servershed tui`)
+  servershed                 start the TUI (same as `servershed tui`), in its own tmux
+                             session when tmux is installed (--no-tmux: in this terminal)
   servershed probe [asset]   print raw probe facts
   servershed lint            validate the inventory
 """
@@ -12,6 +13,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import launch
 from .core import collect, inventory
 
 
@@ -72,19 +74,37 @@ def cmd_probe(args: argparse.Namespace) -> int:
 
 
 def cmd_tui(args: argparse.Namespace) -> int:
+    dev, no_tmux = getattr(args, "dev", False), getattr(args, "no_tmux", False)
+    path = Path(args.inventory)
+    inv = inventory.load(path)          # errors show here, before tmux takes the terminal
+    if launch.wants_tmux(no_tmux):
+        launch.start(path, dev)         # replaces this process
     from .tui.app import ServershedApp
-    ServershedApp(inventory.load(args.inventory), dev=getattr(args, "dev", False)).run()
-    return 0
+    app = ServershedApp(inv, dev=dev)
+    app.run()
+    return app.return_code or 0
+
+
+TUI_FLAGS = [
+    ("--dev", "reload app.tcss live while the TUI runs (Python changes still need a restart)"),
+    ("--no-tmux", "run in this terminal instead of servershed's own tmux session"),
+]
+
+
+def add_tui_flags(parser: argparse.ArgumentParser, sub: bool) -> None:
+    """The same flags before and after `tui` (servershed --dev / servershed tui --dev)."""
+    extra = {"default": argparse.SUPPRESS} if sub else {}
+    for flag, text in TUI_FLAGS:
+        parser.add_argument(flag, action="store_true", help=text, **extra)
 
 
 def main() -> int:
     p = argparse.ArgumentParser(prog="servershed")
     p.add_argument("-i", "--inventory", default=default_inventory())
     sub = p.add_subparsers(dest="cmd")
-    dev_help = "reload app.tcss live while the TUI runs (Python changes still need a restart)"
-    p.add_argument("--dev", action="store_true", help=dev_help)
+    add_tui_flags(p, sub=False)
     tp = sub.add_parser("tui", help="interactive terminal UI (default)")
-    tp.add_argument("--dev", action="store_true", default=argparse.SUPPRESS, help=dev_help)
+    add_tui_flags(tp, sub=True)
     tp.set_defaults(func=cmd_tui)
     pr = sub.add_parser("probe", help="run the read-only probe and print raw facts")
     pr.add_argument("assets", nargs="*")
