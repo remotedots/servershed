@@ -22,8 +22,14 @@ The `p` paste of a finding's command into the ssh pane is not built yet.*
     .venv/bin/servershed probe [asset...]     # run the read-only probe, print raw facts
     .venv/bin/servershed probe --save tests/fixtures/local   # real output, git-ignored
 
+Grey header or selection bar inside tmux: tmux isn't passing full colour through. Add
+`set -as terminal-features ',xterm*:RGB'` to `~/.tmux.conf` and restart tmux.
+
 Rule: the tool never changes a host. The probe is POSIX sh, no sudo, piped over the
 system `ssh` (uses ~/.ssh/config). Assets with `kind: external` / `probe: false` are never ssh'd.
+
+Watched sites (`sites:` in the inventory) are checked from your machine on refresh: a DNS
+lookup and one HTTPS `HEAD /` each, for the certificate and the answer.
 
 The only other network access: once a day the TUI asks api.wordpress.org,
 updates.drupal.org and endoflife.date for the current WordPress and Drupal releases
