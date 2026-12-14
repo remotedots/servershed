@@ -94,3 +94,9 @@ def test_hardening_rules_silent_on_old_probe_output_and_shared_hosting():
     r = facts_of(uu_installed="0", sshd_checked="1", fw_checked="1")
     assert not hard & rules_of(evaluate(SHARED, r))
     assert {"unattended", "ssh-password", "firewall"} <= rules_of(evaluate(VPS, r))
+
+
+def test_ignored_rules_do_not_run():
+    r = facts_of(uu_installed="0", sshd_checked="1", fw_checked="1")
+    quiet = VPS.model_copy(update={"ignore": ["firewall", "unattended"]})
+    assert {f.rule for f in evaluate(quiet, r)} == {"ssh-password"}

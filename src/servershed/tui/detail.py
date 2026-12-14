@@ -270,6 +270,8 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
     parts: list = [head, Text("")]
     if asset.notes:
         parts.append(Text(asset.notes, style="italic dim"))
+    if asset.ignore:
+        parts.append(Text(f"ignored: {', '.join(asset.ignore)}", style="dim"))
 
     if not asset.probes:
         parts.append(Text("\nNot probed over SSH (external / client-owned).", style="dim"))

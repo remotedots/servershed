@@ -41,8 +41,20 @@ def default_inventory() -> Path:
     return config
 
 
+def load_inventory(path) -> inventory.Inventory:
+    """inventory.load plus what the model can't know: that every ignored id is a rule."""
+    from .core.checks import REGISTRY, unknown_ignores
+    inv = inventory.load(path)
+    bad = unknown_ignores([*inv.ignore, *(i for _, a in inv.assets() for i in a.ignore)])
+    if bad:
+        known = ", ".join(r.id for r in REGISTRY)
+        raise ValueError(f"{path}: ignore names unknown rule(s): {', '.join(dict.fromkeys(bad))}"
+                         f" (known: {known})")
+    return inv
+
+
 def cmd_probe(args: argparse.Namespace) -> int:
-    inv = inventory.load(args.inventory)
+    inv = load_inventory(args.inventory)
     pairs = inv.assets()
     if args.assets:
         wanted = set(args.assets)
@@ -76,7 +88,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
 def cmd_tui(args: argparse.Namespace) -> int:
     dev, no_tmux = getattr(args, "dev", False), getattr(args, "no_tmux", False)
     path = Path(args.inventory)
-    inv = inventory.load(path)          # errors show here, before tmux takes the terminal
+    inv = load_inventory(path)          # errors show here, before tmux takes the terminal
     if launch.wants_tmux(no_tmux):
         launch.start(path, dev)         # replaces this process
     from .tui.app import ServershedApp
@@ -111,7 +123,7 @@ def main() -> int:
     pr.add_argument("--save", metavar="DIR", help="also save raw output per asset")
     pr.set_defaults(func=cmd_probe)
     sub.add_parser("lint", help="validate inventory.yaml").set_defaults(
-        func=lambda a: (inventory.load(a.inventory), print("inventory ok"))[1] or 0)
+        func=lambda a: (load_inventory(a.inventory), print("inventory ok"))[1] or 0)
     args = p.parse_args()
     path = Path(args.inventory)
     if not path.is_file():

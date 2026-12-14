@@ -28,6 +28,7 @@ class Asset(BaseModel):
     php: str | None = None          # web PHP as set in the provider panel ("8.4"); ssh can't see it
     updates: Literal["auto", "manual"] = "auto"   # manual: updated by hand on purpose (no ▲ for
                                                   # missing unattended-upgrades, only i)
+    ignore: list[str] = []          # rule ids not to run for this asset (plus the global ones)
     notes: str | None = None
     sites: list[str] = []
 
@@ -69,6 +70,7 @@ class Client(BaseModel):
 class Inventory(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    ignore: list[str] = []          # rule ids not to run for any asset
     clients: list[Client] = []
 
     def assets(self) -> list[tuple[Client, Asset]]:
@@ -81,6 +83,7 @@ class Inventory(BaseModel):
             if a.name in seen:
                 raise ValueError(f"duplicate asset name: {a.name}")
             seen.add(a.name)
+            a.ignore = list(dict.fromkeys([*self.ignore, *a.ignore]))   # global first, no doubles
         return self
 
 

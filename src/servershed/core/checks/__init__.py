@@ -133,8 +133,14 @@ def evaluate(asset: Asset, probe: ProbeResult | None, today: date | None = None)
     rules that work from the inventory alone."""
     ctx = Context(asset, probe if probe is not None and probe.ok else None,
                   today or _today(), latest.current() or {})
-    out = [f for r in REGISTRY for f in run(r, ctx)]
+    out = [f for r in REGISTRY if r.id not in asset.ignore for f in run(r, ctx)]
     return sorted(out, key=lambda f: -RANK[f.severity])
+
+
+def unknown_ignores(ids: list[str]) -> list[str]:
+    """Ids in an `ignore:` list that name no rule (typos would silently ignore nothing)."""
+    known = {r.id for r in REGISTRY}
+    return [i for i in ids if i not in known]
 
 
 for _topic in TOPICS:          # registration happens on import, in TOPICS order

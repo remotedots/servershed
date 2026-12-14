@@ -5,6 +5,8 @@
 #         external -> http/cert/dns checks only, never ssh
 # probe:  false disables ssh entirely for that asset (e.g. client-owned machines)
 # updates: manual  -> updated by hand on purpose: missing unattended-upgrades is info, not a warning
+# ignore: [rule, ...] -> rules not to run (top level: every asset; per asset: that one);
+#          ids as in the findings, e.g. firewall, unattended, ssh-password
 
 clients:
   - name: Own infrastructure

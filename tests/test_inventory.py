@@ -70,3 +70,20 @@ def test_source_checkout_falls_back_to_the_repo_inventory(monkeypatch, tmp_path)
     assert cli.default_inventory() == config / "inventory.yaml"
     monkeypatch.undo()
     assert cli.source_checkout() == ROOT
+
+
+def test_global_ignore_is_merged_into_every_asset():
+    inv = inventory.Inventory.model_validate({"ignore": ["firewall"], "clients": [{"name": "c", "assets": [
+        {"name": "a", "kind": "vps", "ssh": "a", "ignore": ["unattended", "firewall"]},
+        {"name": "b", "kind": "vps", "ssh": "b"}]}]})
+    ignores = {a.name: a.ignore for _, a in inv.assets()}
+    assert ignores == {"a": ["firewall", "unattended"], "b": ["firewall"]}
+
+
+def test_ignore_with_unknown_rule_id_fails_lint(monkeypatch, tmp_path):
+    from servershed.__main__ import main
+    inv = tmp_path / "inventory.yaml"
+    inv.write_text("ignore: [firewal]\nclients: []\n")
+    monkeypatch.setattr("sys.argv", ["servershed", "-i", str(inv), "lint"])
+    with pytest.raises(ValueError, match=r"unknown rule\(s\): firewal \(known: os-eol, "):
+        main()
