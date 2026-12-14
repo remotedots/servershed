@@ -75,3 +75,45 @@ def test_a_failing_topic_does_not_cut_off_the_rest():
     out = subprocess.run(["sh", "-s"], input=script, capture_output=True, text=True).stdout
     facts = parse(out)
     assert facts["later"] == ["1"] and facts["probe_done"] == ["1"] and "never" not in facts
+
+
+def test_offered_methods_from_the_ssh_debug_log():
+    from servershed.core.collect import offered_methods
+    log = ("debug1: Authentications that can continue: publickey,password\n"
+           "debug1: Next authentication method: publickey\n"
+           "debug1: Authentications that can continue: publickey,password\n")
+    assert offered_methods(log) == "publickey,password"
+    assert offered_methods("debug1: Connection established.\n") is None
+
+
+def test_probe_adds_the_offered_methods_and_keeps_stderr_for_errors(monkeypatch, tmp_path):
+    """A fake ssh: debug lines into the -E file, probe output on stdout."""
+    import asyncio
+    from servershed.core import collect
+    from servershed.core.inventory import Asset
+    fake = tmp_path / "ssh"
+    fake.write_text('#!/bin/sh\nwhile [ "$1" != "-E" ]; do shift; done\n'
+                    'echo "debug1: Authentications that can continue: publickey" > "$2"\n'
+                    'cat >/dev/null\nprintf "kernel=6.1.0-1-amd64\\nprobe_done=1\\n"\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{__import__('os').environ['PATH']}")
+    monkeypatch.setattr(collect.tempfile, "tempdir", str(tmp_path))
+    r = asyncio.run(collect.probe(Asset(name="a", kind="vps", ssh="a")))
+    assert r.ok and r.error is None
+    assert r.get("ssh_auth_offered") == "publickey" and r.raw.endswith("ssh_auth_offered=publickey\n")
+    assert not list(tmp_path.glob("servershed-ssh-*"))      # the debug log is removed
+
+
+def test_ssh_errors_from_the_debug_log_still_reach_the_user(monkeypatch, tmp_path):
+    import asyncio
+    from servershed.core import collect
+    from servershed.core.inventory import Asset
+    fake = tmp_path / "ssh"
+    fake.write_text('#!/bin/sh\nwhile [ "$1" != "-E" ]; do shift; done\n'
+                    'printf "debug1: Reading configuration data\\n'
+                    'ssh: Could not resolve hostname a: Name or service not known\\n" > "$2"\n'
+                    'cat >/dev/null\nexit 255\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{__import__('os').environ['PATH']}")
+    r = asyncio.run(collect.probe(Asset(name="a", kind="vps", ssh="a")))
+    assert not r.ok and r.error == "ssh: Could not resolve hostname a: Name or service not known"

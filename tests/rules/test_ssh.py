@@ -36,3 +36,20 @@ def test_ssh_unreadable_dropin_before_the_value_is_info():
     r = facts_of("sshd_unreadable=/etc/ssh/sshd_config.d/50-cloud-init.conf",
            sshd_checked="1", sshd_password="no", sshd_kbd="no")
     assert ssh_password_login(VPS, r) == []
+
+
+# ---------- what sshd offered at login (ssh -v), preferred over the config ----------
+def test_offered_publickey_only_is_quiet_even_when_config_is_unsure():
+    r = facts_of("sshd_unreadable=/etc/ssh/sshd_config.d/50-cloud-init.conf",
+                 sshd_checked="1", sshd_password="no unsure", ssh_auth_offered="publickey")
+    assert ssh_password_login(VPS, r) == []
+
+
+def test_offered_password_warns_with_the_setting_to_change():
+    [f] = ssh_password_login(VPS, facts_of(ssh_auth_offered="publickey,password",
+                                           sshd_root="yes", fail2ban="inactive"))
+    assert (f.severity, f.title) == ("warn", "SSH accepts passwords, root included")
+    assert f.reason == "sshd offers publickey,password at login; PermitRootLogin yes; no fail2ban"
+    assert f.action.startswith("set PasswordAuthentication no, PermitRootLogin prohibit-password")
+    [f] = ssh_password_login(VPS, facts_of(ssh_auth_offered="publickey,keyboard-interactive"))
+    assert f.action.startswith("set KbdInteractiveAuthentication no (check")
