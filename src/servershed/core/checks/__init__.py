@@ -26,6 +26,7 @@ from datetime import date
 from typing import Callable, Literal, Protocol
 
 from .. import latest
+from ..sites import current as checked_sites
 from ..collect import ProbeResult
 from ..inventory import Asset, Kind
 
@@ -36,7 +37,7 @@ RANK = {"info": 0, "warn": 1, "fail": 2}
 # Built-in topics: the order their probe snippets run in, and their findings are listed
 # in within one severity. A topic has a probe.sh, a rule.py, or both.
 TOPICS = ["system", "kernel", "systemd", "updates", "ssh", "firewall", "containers", "php",
-          "webserver", "network", "docroot", "wordpress", "drupal"]
+          "webserver", "network", "sites", "docroot", "wordpress", "drupal"]
 
 
 def _today() -> date:      # tests patch this
@@ -67,6 +68,7 @@ class Context:
     probe: ProbeResult | None
     today: date
     latest: dict = field(default_factory=dict)    # cached online data (core/latest.py)
+    sites: dict = field(default_factory=dict)     # watched sites checked from here (core/sites.py)
 
     def get(self, key: str, default: str | None = None) -> str | None:
         return self.probe.get(key, default) if self.probe else default
@@ -132,7 +134,7 @@ def evaluate(asset: Asset, probe: ProbeResult | None, today: date | None = None)
     """All findings for one asset, worst first. Without a (successful) probe only the
     rules that work from the inventory alone."""
     ctx = Context(asset, probe if probe is not None and probe.ok else None,
-                  today or _today(), latest.current() or {})
+                  today or _today(), latest.current() or {}, checked_sites(asset.sites))
     out = [f for r in REGISTRY if r.id not in asset.ignore for f in run(r, ctx)]
     return sorted(out, key=lambda f: -RANK[f.severity])
 

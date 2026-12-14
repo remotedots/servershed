@@ -14,7 +14,7 @@ from textual.widget import Widget
 from textual.widgets import Footer, Header, ListItem, ListView, OptionList, Static
 from textual.widgets.option_list import Option
 
-from ..core import collect, latest
+from ..core import collect, latest, sites
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client, Inventory
 from ..core.checks import evaluate
@@ -254,15 +254,25 @@ class ServershedApp(App):
             for _, asset in self.inventory.assets():
                 self._refresh_asset(asset)
 
+    async def _check_sites(self, assets: list[Asset]) -> None:
+        """Watched sites from this machine (DNS, HTTPS, certificate); then re-evaluate."""
+        await sites.check([s for a in assets for s in a.sites])
+        for asset in assets:
+            self._refresh_asset(asset)
+
     def action_refresh_all(self) -> None:
-        for _, asset in self.inventory.assets():
+        assets = [a for _, a in self.inventory.assets()]
+        for asset in assets:
             if asset.probes:
                 self.run_worker(self._probe(asset), group="probe")
+        self.run_worker(self._check_sites(assets), group="sites")
 
     def action_refresh(self) -> None:
         sel = self._selected()
         if sel and sel[1].probes:
             self.run_worker(self._probe(sel[1]), group="probe")
+        if sel:
+            self.run_worker(self._check_sites([sel[1]]), group="sites")
 
     # ---------- actions ----------
     def action_open_site(self, url: str) -> None:

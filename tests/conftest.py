@@ -14,3 +14,12 @@ def offline_latest(monkeypatch, tmp_path):
     async def no_fetch(force=False):
         return latest._current
     monkeypatch.setattr(latest, "refresh", no_fetch)
+
+
+@pytest.fixture(autouse=True)
+def offline_sites(monkeypatch):
+    """No DNS or HTTPS from tests: a site check finds nothing unless a test fills
+    sites._results itself."""
+    from servershed.core import sites
+    monkeypatch.setattr(sites, "_results", {})
+    monkeypatch.setattr(sites, "check_one", lambda host: sites.Site(host))
