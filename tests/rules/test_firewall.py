@@ -19,8 +19,16 @@ def test_ufw_needs_switch_and_service():
     assert host_firewall(VPS, facts_of("fw_active=nftables", fw_checked="1")) == []
 
 
-def test_docker_ports_bypass_ufw():
-    r = facts_of("fw_active=ufw", "listen=0.0.0.0:9002", "container=app-1 example/app:v1 Up 2 days",
-           fw_checked="1", ufw_enabled="yes")
-    [f] = host_firewall(VPS, r)
-    assert f.title == "Docker ports bypass ufw" and "9002" in f.reason
+def test_docker_ports_bypass_ufw_only_when_docker_publishes_them_publicly():
+    ufw = ("fw_active=ufw",)
+    kw = dict(fw_checked="1", ufw_enabled="yes")
+    # loopback bindings and a public non-Docker port (LLMNR): ufw handles those, no finding
+    quiet = facts_of(*ufw, "listen=0.0.0.0:5355",
+                     "container_ports=web 443/tcp, 127.0.0.1:9001->80/tcp",
+                     "container_ports=db 127.0.0.1:1434->1433/tcp", **kw)
+    assert host_firewall(VPS, quiet) == []
+    loud = facts_of(*ufw, "container_ports=app 0.0.0.0:9002->9000/tcp, [::]:9002->9000/tcp",
+                    "container_ports=proxy 0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp", **kw)
+    [f] = host_firewall(VPS, loud)
+    assert (f.severity, f.title) == ("warn", "Docker ports bypass ufw")
+    assert f.reason == "published on a public address, ufw doesn't filter them: app 9002"
