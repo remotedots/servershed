@@ -28,7 +28,7 @@ def test_parse_ignores_noise():
 
 def _sshd_awk(root: Path) -> str:
     """The probe's sshd awk program, pointed at a test directory instead of /etc/ssh."""
-    src = (Path(__file__).parents[1] / "src/servershed/core/probe.sh").read_text()
+    src = (Path(__file__).parents[1] / "src/servershed/core/checks/ssh/probe.sh").read_text()
     start = src.index("  awk '\n    function rd(")
     body = src[start + len("  awk '\n"):src.index("' 2>/dev/null", start)]
     return body.replace("/etc/ssh/", f"{root}/")
@@ -54,3 +54,24 @@ def test_probe_sshd_parser_include_first_value_unreadable_and_match(tmp_path):
     assert facts["sshd_kbd"] == ["no unsure"]            # after the unreadable file
     assert facts["sshd_match"] == ["1"] and "sshd_root" not in facts   # Match: skipped
     assert facts["sshd_unreadable"] == [str(secret)]
+
+
+def test_probe_is_head_plus_one_subshell_per_topic_and_valid_sh(tmp_path):
+    from servershed.core.checks import TOPICS
+    from servershed.core.collect import build_probe
+    script = build_probe()
+    snippets = sorted(Path(__file__).parents[1].glob("src/servershed/core/checks/*/probe.sh"))
+    assert {s.parent.name for s in snippets} <= set(TOPICS)        # no snippet left out
+    assert script.count("\n(\n") == len(snippets)
+    assert script.startswith("# servershed probe") and script.endswith("kv probe_done 1\n")
+    (tmp_path / "probe.sh").write_text(script)
+    subprocess.run(["sh", "-n", str(tmp_path / "probe.sh")], check=True)
+
+
+def test_a_failing_topic_does_not_cut_off_the_rest():
+    from servershed.core.collect import build_probe
+    head = build_probe().split("\n(\n")[0]
+    script = head + "\n(\nset -e; false; kv never 1\n)\n(\nexit 3\n)\n(\nkv later 1\n)\nkv probe_done 1\n"
+    out = subprocess.run(["sh", "-s"], input=script, capture_output=True, text=True).stdout
+    facts = parse(out)
+    assert facts["later"] == ["1"] and facts["probe_done"] == ["1"] and "never" not in facts

@@ -9,7 +9,20 @@ from importlib.resources import files
 
 from .inventory import Asset
 
-PROBE = files("servershed.core").joinpath("probe.sh").read_text()
+
+
+def build_probe() -> str:
+    """One script for one ssh session: the head (kv, has, probe_version), each topic's
+    probe.sh in its own subshell (a failing topic can't cut off the rest), probe_done."""
+    from .checks import TOPICS          # late: checks imports this module
+    base = files("servershed.core.checks")
+    parts = [base.joinpath("probe_head.sh").read_text()]
+    for topic in TOPICS:
+        snippet = base.joinpath(topic, "probe.sh")
+        if snippet.is_file():
+            parts.append(f"(\n{snippet.read_text().rstrip()}\n)\n")
+    parts.append("kv probe_done 1\n")
+    return "\n".join(parts)
 
 SSH_OPTS = [
     "-T",                         # no tty: probe is piped on stdin
@@ -62,7 +75,7 @@ async def probe(asset: Asset, timeout: float = 90) -> ProbeResult:
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        out, err = await asyncio.wait_for(proc.communicate(PROBE.encode()), timeout)
+        out, err = await asyncio.wait_for(proc.communicate(build_probe().encode()), timeout)
     except asyncio.TimeoutError:
         proc.kill()
         await proc.wait()

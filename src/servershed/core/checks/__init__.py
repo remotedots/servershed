@@ -20,6 +20,7 @@ The tool never runs a suggested command; it only shows it (and later pastes it w
 from __future__ import annotations
 
 import importlib
+import importlib.util
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, Literal, Protocol
@@ -32,7 +33,10 @@ Severity = Literal["info", "warn", "fail"]
 RANK = {"info": 0, "warn": 1, "fail": 2}
 
 # Built-in topics, in the order their findings are listed within one severity.
-TOPICS = ["system", "kernel", "systemd", "updates", "ssh", "firewall", "containers", "php", "cms"]
+# Built-in topics: the order their probe snippets run in, and their findings are listed
+# in within one severity. A topic has a probe.sh, a rule.py, or both.
+TOPICS = ["system", "kernel", "systemd", "updates", "ssh", "firewall", "containers", "php",
+          "web", "cms"]
 
 
 def _today() -> date:      # tests patch this
@@ -134,4 +138,5 @@ def evaluate(asset: Asset, probe: ProbeResult | None, today: date | None = None)
 
 
 for _topic in TOPICS:          # registration happens on import, in TOPICS order
-    importlib.import_module(f"{__name__}.{_topic}.rule")
+    if importlib.util.find_spec(f"{__name__}.{_topic}.rule"):
+        importlib.import_module(f"{__name__}.{_topic}.rule")
