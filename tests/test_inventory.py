@@ -1,0 +1,41 @@
+"""Inventory model and loading (core/inventory.py)."""
+import pytest
+from support import ROOT
+
+from servershed.core import inventory
+from servershed.core.inventory import Asset
+
+
+def test_inventory_loads():
+    inv = inventory.load(ROOT / "inventory.example.yaml")
+    assets = {a.name: a for _, a in inv.assets()}
+    assert assets["vps-main"].probes
+    assert not assets["nordwerk-vps"].probes   # external is never probed
+
+
+def test_real_inventory_if_present():
+    real = ROOT / "inventory.yaml"
+    if real.exists():
+        inventory.load(real)
+
+
+def test_docroot_string_or_list():
+    from servershed.core.inventory import Asset
+    one = Asset(name="a", kind="shared", ssh="a", docroot="site/web")
+    many = Asset(name="b", kind="shared", ssh="b", docroot=["one/web", "two/web"])
+    none = Asset(name="c", kind="vps", ssh="c")
+    assert one.docroots == ["site/web"]
+    assert many.docroots == ["one/web", "two/web"]
+    assert none.docroots == []
+
+
+def test_php_in_inventory_must_be_quoted():
+    with pytest.raises(ValueError, match="quote"):
+        Asset(name="x", kind="shared", ssh="x", php=8.4)
+    with pytest.raises(ValueError, match="branch"):
+        Asset(name="x", kind="shared", ssh="x", php="8")
+
+
+def test_updates_field_is_validated():
+    with pytest.raises(ValueError):
+        Asset(name="a", kind="vps", ssh="a", updates="sometimes")

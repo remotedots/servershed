@@ -27,3 +27,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "servershed.core" = ["probe.sh"]
 "servershed.tui" = ["app.tcss"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]   # tests/support.py: shared helpers

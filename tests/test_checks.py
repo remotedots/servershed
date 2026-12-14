@@ -7,9 +7,8 @@ from servershed.core import checks
 from servershed.core.checks import TOPICS, Context, Finding, Rule, evaluate, rule, run
 from servershed.core.collect import ProbeResult, parse
 from servershed.core.inventory import Asset, Kind
+from support import FIX, SHARED, VPS, facts_of, mk as probe_of
 
-VPS = Asset(name="vps-main", kind="vps", ssh="vps-main")
-SHARED = Asset(name="kade-shared", kind="shared", ssh="kade-shared")
 EXTERNAL = Asset(name="nordwerk", kind="external", php="8.3")
 DAY = date(2026, 12, 14)
 
@@ -85,3 +84,13 @@ def test_failed_probe_counts_as_no_probe():
     vps = Asset(name="v", kind="vps", ssh="v", php="8.1")     # 8.1 ended 2025-12-31
     found = evaluate(vps, bad, today=DAY)
     assert [(f.rule, f.severity) for f in found] == [("php-eol", "fail")]   # inventory rule only
+
+
+def test_hardening_rules_silent_on_old_probe_output_and_shared_hosting():
+    hard = {"unattended", "unattended-pin", "ssh-password", "firewall"}
+    rules_of = lambda found: {f.rule for f in found}
+    old = probe_of((FIX / "example-vps.txt").read_text())       # probe v1: no hardening keys
+    assert not hard & rules_of(evaluate(VPS, old))
+    r = facts_of(uu_installed="0", sshd_checked="1", fw_checked="1")
+    assert not hard & rules_of(evaluate(SHARED, r))
+    assert {"unattended", "ssh-password", "firewall"} <= rules_of(evaluate(VPS, r))
