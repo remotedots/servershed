@@ -15,7 +15,16 @@ from pathlib import Path
 from .core import collect, inventory
 
 
+def source_checkout() -> Path | None:
+    """The repo when servershed runs from a source checkout (src/servershed/ under a
+    folder with pyproject.toml), else None (a normal pip install)."""
+    repo = Path(__file__).resolve().parents[2]
+    return repo if (repo / "pyproject.toml").is_file() and (repo / "src").is_dir() else None
+
+
 def default_inventory() -> Path:
+    """$SERVERSHED_INVENTORY, ./inventory.yaml, ~/.config/servershed/inventory.yaml, and
+    last, from a source checkout, the repo's inventory.yaml (so it starts from any folder)."""
     env = os.environ.get("SERVERSHED_INVENTORY")
     if env:
         return Path(env)
@@ -23,7 +32,11 @@ def default_inventory() -> Path:
     if here.exists():
         return here
     xdg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    return xdg / "servershed" / "inventory.yaml"
+    config = xdg / "servershed" / "inventory.yaml"
+    repo = source_checkout()
+    if not config.exists() and repo and (repo / "inventory.yaml").is_file():
+        return repo / "inventory.yaml"
+    return config
 
 
 def cmd_probe(args: argparse.Namespace) -> int:
@@ -84,9 +97,7 @@ def main() -> int:
     if not path.is_file():
         print(f"servershed: no inventory at {path}\n"
               "  looked for: -i FILE, $SERVERSHED_INVENTORY, ./inventory.yaml, "
-              "~/.config/servershed/inventory.yaml\n"
-              "  from a source checkout, start with scripts/servershed (falls back to the "
-              "repo's inventory.yaml);\n"
+              "~/.config/servershed/inventory.yaml, the repo's inventory.yaml (source checkout)\n"
               "  to begin one, copy inventory.example.yaml", file=sys.stderr)
         return 2
     return getattr(args, "func", cmd_tui)(args)

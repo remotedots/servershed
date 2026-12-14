@@ -8,8 +8,7 @@
 # Uses the repo's .venv, so nothing needs to be installed globally.
 #
 # Inventory: the usual lookup (-i, $SERVERSHED_INVENTORY, ./inventory.yaml,
-# ~/.config/servershed/inventory.yaml); if none of these exists, the repo's
-# inventory.yaml.
+# ~/.config/servershed/inventory.yaml, then the repo's inventory.yaml), done by servershed.
 set -eu
 
 here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -19,24 +18,6 @@ cmd="$here/.venv/bin/servershed"
   echo "  cd $here && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'" >&2
   exit 1
 }
-
-# repo inventory as the last fallback, passed as -i (an environment variable would not
-# reach an already running tmux server)
-has_inv=
-for a in "$@"; do
-  case $a in -i|--inventory|--inventory=*|-i?*) has_inv=1 ;; esac
-done
-if [ -z "$has_inv" ] && [ -z "${SERVERSHED_INVENTORY:-}" ] && [ ! -e inventory.yaml ] \
-   && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/servershed/inventory.yaml" ] \
-   && [ -e "$here/inventory.yaml" ]; then
-  # servershed-tmux reads --watch only as the first argument: keep it there
-  if [ "${1:-}" = "--watch" ]; then
-    shift
-    set -- --watch -i "$here/inventory.yaml" "$@"
-  else
-    set -- -i "$here/inventory.yaml" "$@"
-  fi
-fi
 
 # the TUI unless a subcommand other than `tui` (or a help flag) is given
 tui=1

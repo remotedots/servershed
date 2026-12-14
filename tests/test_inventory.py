@@ -46,8 +46,27 @@ def test_missing_inventory_is_a_message_not_a_traceback(monkeypatch, tmp_path, c
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("SERVERSHED_INVENTORY", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr("servershed.__main__.source_checkout", lambda: None)   # a pip install
     monkeypatch.setattr("sys.argv", ["servershed", "lint"])
     assert main() == 2
     err = capsys.readouterr().err
     assert err.startswith(f"servershed: no inventory at {tmp_path}/config/servershed/inventory.yaml")
-    assert "scripts/servershed" in err
+    assert "copy inventory.example.yaml" in err
+
+
+def test_source_checkout_falls_back_to_the_repo_inventory(monkeypatch, tmp_path):
+    from servershed import __main__ as cli
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "inventory.yaml").write_text("clients: []\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("SERVERSHED_INVENTORY", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(cli, "source_checkout", lambda: repo)
+    assert cli.default_inventory() == repo / "inventory.yaml"
+    config = tmp_path / "config" / "servershed"            # a user config still wins
+    config.mkdir(parents=True)
+    (config / "inventory.yaml").write_text("clients: []\n")
+    assert cli.default_inventory() == config / "inventory.yaml"
+    monkeypatch.undo()
+    assert cli.source_checkout() == ROOT
