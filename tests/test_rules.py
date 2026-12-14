@@ -2,7 +2,8 @@ from pathlib import Path
 
 from servershed.core.collect import ProbeResult, parse
 from servershed.core.inventory import Asset
-from servershed.core.rules import evaluate, kernel_split, newer_kernels
+from servershed.core.checks import evaluate
+from servershed.core.checks.kernel.rule import kernel_split, newer_kernels
 
 FIX = Path(__file__).parent / "fixtures"
 VPS = Asset(name="vps-main", kind="vps", ssh="vps-main")
@@ -92,7 +93,8 @@ def test_no_reboot_when_current_or_shared():
 # ---------- OS end of life ----------
 from datetime import date
 
-from servershed.core import eol, rules
+from servershed.core import eol
+from servershed.core import checks as rules
 
 
 def os_findings(monkeypatch, os_id, version, today=date(2026, 11, 27), asset=VPS):

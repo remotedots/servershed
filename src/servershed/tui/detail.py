@@ -9,7 +9,9 @@ from rich.text import Text
 
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client
-from ..core.rules import Finding, container_trouble, evaluate, newer_kernels
+from ..core.checks import Finding, evaluate
+from ..core.checks.containers.rule import container_trouble
+from ..core.checks.kernel.rule import newer_kernels
 
 
 KEY_WIDTH = 16          # same key column in every section, so values line up

@@ -8,7 +8,7 @@ from servershed.core import latest
 from servershed.core.collect import ProbeResult, parse
 from servershed.core.inventory import Asset
 from servershed.core.latest import parse_drupal, parse_endoflife, parse_wordpress, refresh as real_refresh
-from servershed.core.rules import evaluate
+from servershed.core.checks import evaluate
 
 WP_JSON = {"offers": [
     {"response": "upgrade", "current": "7.1.5"},
@@ -125,7 +125,7 @@ def test_refresh_fetches_caches_and_keeps_old_data_offline(monkeypatch):
 
 def test_drupal_branch_end_date(monkeypatch):
     from datetime import date
-    from servershed.core import rules
+    from servershed.core import checks as rules
     use(eol=True)
     monkeypatch.setattr(rules, "_today", lambda: date(2026, 12, 1))
     [f] = cms(drupal=["site/web 10.6.23"])        # last Drupal 10 branch, 8 days left

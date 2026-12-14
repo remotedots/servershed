@@ -1,12 +1,23 @@
 import subprocess
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from servershed.core.collect import ProbeResult, parse
 from servershed.core.inventory import Asset
-from servershed.core.rules import (evaluate, host_firewall, ssh_password_login,
-                                   unattended_upgrades)
+from servershed.core.checks import REGISTRY, Context, evaluate, run
+
+
+def by_id(rule_id):
+    """Call one rule the way the framework does (scope, needs, errors contained)."""
+    [rl] = [x for x in REGISTRY if x.id == rule_id]
+    return lambda asset, r: run(rl, Context(asset, r, date.today(), {}))
+
+
+unattended_upgrades = by_id("unattended")
+ssh_password_login = by_id("ssh-password")
+host_firewall = by_id("firewall")
 
 FIX = Path(__file__).parent / "fixtures"
 VPS = Asset(name="vps-main", kind="vps", ssh="vps-main")

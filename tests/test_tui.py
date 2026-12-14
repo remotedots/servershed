@@ -81,7 +81,7 @@ def test_unhealthy_container_makes_asset_warn():
 
 
 def test_critical_finding_is_red_square_not_cross(monkeypatch):
-    from servershed.core import rules
+    from servershed.core import checks as rules
     from datetime import date
     monkeypatch.setattr(rules, "_today", lambda: date(2026, 11, 27))
     inv = inventory.load(ROOT / "inventory.example.yaml")
@@ -95,7 +95,7 @@ def test_critical_finding_is_red_square_not_cross(monkeypatch):
 
 def test_external_asset_gets_status_from_inventory_rules(monkeypatch):
     from datetime import date
-    from servershed.core import rules
+    from servershed.core import checks as rules
     from servershed.core.inventory import Asset
     monkeypatch.setattr(rules, "_today", lambda: date(2026, 12, 1))
     assert tui_app.status(Asset(name="e", kind="external", php="8.2"), None) == "warn"

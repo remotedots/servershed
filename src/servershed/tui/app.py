@@ -17,7 +17,7 @@ from textual.widgets.option_list import Option
 from ..core import collect, latest
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client, Inventory
-from ..core.rules import evaluate
+from ..core.checks import evaluate
 from . import clipboard, detail
 
 MARK = {
