@@ -4,6 +4,7 @@
 #         shared   -> probe over ssh (limited: no systemd/apt), plus http checks
 #         external -> http/cert/dns checks only, never ssh
 # probe:  false disables ssh entirely for that asset (e.g. client-owned machines)
+# updates: manual  -> updated by hand on purpose: missing unattended-upgrades is info, not a warning
 
 clients:
   - name: Own infrastructure

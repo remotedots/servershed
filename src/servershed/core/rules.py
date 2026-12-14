@@ -495,6 +495,162 @@ def drupal_versions(asset: Asset, r: ProbeResult) -> list[Finding]:
     return out
 
 
+# ---------- hardening baseline (VPS only; probe v4 facts, silent on older output) ----------
+UU_SETUP = ("sudo apt install unattended-upgrades apt-listchanges"
+            " && sudo dpkg-reconfigure --priority=low unattended-upgrades")
+UU_COVERS = ("debian", "ubuntu")    # the default origins: Debian's / Ubuntu's own archives
+
+
+def _hold_pin(r: ProbeResult) -> str | None:
+    """`apt-mark hold` for the GRUB-pinned kernel when it is installed but not held."""
+    pinned = grub_pinned_kernel(r)
+    if not pinned or pinned not in r.all("kernel_installed"):
+        return None
+    pkg = f"linux-image-{pinned}"
+    return None if pkg in r.all("apt_hold") else f"sudo apt-mark hold {pkg}"
+
+
+def unattended_upgrades(asset: Asset, r: ProbeResult) -> list[Finding]:
+    """Automatic security updates: covers the weeks nobody looks (apt_updates only helps
+    when someone does). A policy, not a defect: `updates: manual` in the inventory makes
+    it info. On a host with a GRUB pin the pinned kernel is held first: unattended-upgrades
+    removes unused kernels by default, and the pin is only noticed once it's gone."""
+    if asset.kind is not Kind.vps or r.get("uu_installed") is None:
+        return []
+    installed = r.get("uu_installed") == "1"
+    periodic = r.get("uu_periodic") or "0"          # unset: apt runs nothing
+    timer = r.get("uu_timer")
+    hold = _hold_pin(r)
+    restarts = "updated services restart on their own, around 06:00"
+
+    off = []
+    if not installed:
+        off.append("unattended-upgrades is not installed")
+    elif periodic == "0":
+        off.append("unattended-upgrades is installed but switched off "
+                   "(APT::Periodic::Unattended-Upgrade)")
+    if timer and timer not in ("enabled", "static"):
+        off.append(f"apt-daily-upgrade.timer is {timer}")
+    if off:
+        cmds = [hold] if hold else []
+        if not installed or periodic == "0":
+            cmds.append(UU_SETUP if not installed
+                        else "sudo dpkg-reconfigure --priority=low unattended-upgrades")
+        if timer and timer not in ("enabled", "static"):
+            cmds.append("sudo systemctl enable --now apt-daily-upgrade.timer")
+        manual = asset.updates == "manual"
+        action = "turn on automatic security updates"
+        if hold:
+            action += "; holds the GRUB-pinned kernel first (unused kernels get removed)"
+        action += f"; {restarts}"
+        return [Finding(
+            "unattended", "info" if manual else "warn", "no automatic security updates",
+            "; ".join(off) + ("; updates: manual (inventory)" if manual
+                              else "; security fixes wait until someone logs in"),
+            " && ".join(cmds), action)]
+
+    out = []
+    if hold and (r.get("uu_remove_kernels") or "true").lower() not in ("false", "0"):
+        pinned = grub_pinned_kernel(r)
+        out.append(Finding(
+            "unattended-pin", "warn", f"pinned kernel {pinned} can be removed",
+            "unattended-upgrades removes unused kernels; GRUB then boots its first entry",
+            hold, "hold the pinned kernel"))
+    os_id = r.get("os_id")
+    if os_id and os_id not in UU_COVERS:
+        out.append(Finding(
+            "unattended", "info", "automatic updates may not cover this OS",
+            f"unattended-upgrades is on, but its default origins are Debian's and Ubuntu's "
+            f"archives, not {os_id}'s", "apt-config dump | grep -i origins",
+            "check its Origins-Pattern against apt-cache policy"))
+    return out
+
+
+def ssh_password_login(asset: Asset, r: ProbeResult) -> list[Finding]:
+    """sshd accepts passwords (PasswordAuthentication, or keyboard-interactive via PAM;
+    both default to yes). Read from sshd_config without root, so approximate: Match blocks
+    are skipped, and a drop-in only root can read (cloud-init's) leaves it open: info.
+    fail2ban counts only here: with keys only it just quiets the logs."""
+    if asset.kind is not Kind.vps or r.get("sshd_checked") is None:
+        return []
+    unreadable = r.all("sshd_unreadable")
+
+    def val(key: str) -> tuple[str, bool]:
+        """(value, unsure): unset means sshd's default, unsure when a file it can't read
+        came before it (that file may set it first)."""
+        raw = r.get(key)
+        if raw is None:
+            return "", bool(unreadable)
+        v, _, flag = raw.partition(" ")
+        return v, flag == "unsure"
+
+    pw, pw_unsure = val("sshd_password")
+    kbd, kbd_unsure = val("sshd_kbd")
+    root, root_unsure = val("sshd_root")
+    on = [name for name, v in (("PasswordAuthentication", pw),
+                               ("KbdInteractiveAuthentication", kbd)) if v in ("", "yes")]
+    check = ("sudo sshd -T | grep -Ei "
+             "'^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '")
+    if pw_unsure or kbd_unsure or (on and root_unsure):
+        return [Finding(
+            "ssh-password", "info", "can't tell whether SSH accepts passwords",
+            f"{_names(unreadable, 2)} is readable by root only", check,
+            "see sshd's effective settings")]
+    if not on:
+        return []
+    why = [f"{n} {'yes (default)' if v == '' else 'yes'}"
+           for n, v in (("PasswordAuthentication", pw), ("KbdInteractiveAuthentication", kbd))
+           if n in on]
+    if root == "yes":
+        why.append("PermitRootLogin yes")
+    if r.get("fail2ban") not in (None, "active"):
+        why.append("no fail2ban")
+    if r.get("sshd_match"):
+        why.append("Match blocks not evaluated")
+    return [Finding(
+        "ssh-password", "warn",
+        "SSH accepts passwords" + (", root included" if root == "yes" else ""),
+        "; ".join(why), "sudoedit /etc/ssh/sshd_config",
+        f"set {' and '.join(f'{n} no' for n in on)}"
+        + (", PermitRootLogin prohibit-password" if root == "yes" else "")
+        + " (check that key login works first), then sudo sshd -t && sudo systemctl reload ssh")]
+
+
+STANDARD_PORTS = {"22", "80", "443"}
+
+
+def _public_ports(r: ProbeResult) -> list[str]:
+    """Listening TCP ports on a non-loopback address, beyond ssh / http / https."""
+    ports = {a.rpartition(":")[2] for a in r.all("listen")}
+    return sorted((p for p in ports if p.isdigit() and p not in STANDARD_PORTS), key=int)
+
+
+def host_firewall(asset: Asset, r: ProbeResult) -> list[Finding]:
+    """No host firewall: info only, the provider may filter in front of the machine (the
+    outside port check, step 2B, is the real test). With ufw on, ports Docker publishes
+    bypass it: info when containers run and other ports listen publicly."""
+    if asset.kind is not Kind.vps or r.get("fw_checked") is None:
+        return []
+    active = r.all("fw_active")
+    ufw = "ufw" in active and (r.get("ufw_enabled") or "").lower() == "yes"
+    other = [u for u in active if u != "ufw"]
+    ports = _public_ports(r)
+    listening = f"listening publicly on {', '.join(ports)}" if ports else ""
+    if not ufw and not other:
+        return [Finding(
+            "firewall", "info", "no host firewall",
+            "ufw, nftables and firewalld are off" + (f"; {listening}" if listening else ""),
+            None, "check the provider's firewall, or set up ufw (allow ssh before enabling it)")]
+    if ufw and r.all("container") and ports:
+        return [Finding(
+            "firewall", "info", "Docker ports bypass ufw",
+            f"ufw is on, but ports Docker publishes skip its rules; {listening} "
+            f"(which of them are Docker's isn't visible without root)",
+            "docker ps --format '{{.Names}} {{.Ports}}'",
+            "publish container ports on 127.0.0.1 unless they must be public")]
+    return []
+
+
 # Rules that need no probe: they also run for external assets and before a probe returns.
 INVENTORY_RULES = [php_end_of_life]
 
@@ -504,6 +660,9 @@ RULES: list[Callable[[Asset, ProbeResult], list[Finding]]] = [
     grub_pin,
     systemd_failed,
     apt_updates,
+    unattended_upgrades,
+    ssh_password_login,
+    host_firewall,
     containers,
     php_end_of_life,
     wordpress_versions,

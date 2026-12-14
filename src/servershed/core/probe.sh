@@ -6,7 +6,7 @@
 kv() { printf '%s=%s\n' "$1" "$(printf '%s' "$2" | tr '\n\r' '  ')"; }
 has() { command -v "$1" >/dev/null 2>&1; }
 
-kv probe_version 3
+kv probe_version 4
 kv hostname "$(hostname 2>/dev/null || uname -n)"
 kv kernel "$(uname -r)"
 kv arch "$(uname -m)"
@@ -80,6 +80,74 @@ if has systemctl; then
       END { flush() }'
   fi
   kv default_target "$(systemctl get-default 2>/dev/null)"
+fi
+
+# ---- hardening baseline. Root-only views (sshd -T, ufw status, nft list ruleset,
+# fail2ban jails) are out: only what any user can read.
+# unattended-upgrades: package, apt's switch, the timer that runs it, kernel cleanup, holds
+if has dpkg-query && has apt-config; then
+  case "$(dpkg-query -W -f '${db:Status-Abbrev}' unattended-upgrades 2>/dev/null)" in
+    ii*) kv uu_installed 1 ;;
+    *) kv uu_installed 0 ;;
+  esac
+  apt-config dump 2>/dev/null | sed -n \
+    -e 's/^APT::Periodic::Unattended-Upgrade "\(.*\)";$/uu_periodic=\1/p' \
+    -e 's/^Unattended-Upgrade::Remove-Unused-Kernel-Packages "\(.*\)";$/uu_remove_kernels=\1/p'
+  has systemctl && kv uu_timer "$(systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null)"
+  has apt-mark && apt-mark showhold 2>/dev/null | sed 's/^/apt_hold=/'
+fi
+
+# sshd: its config in sshd's own reading order (Include expanded where it stands; the
+# first value of a keyword wins). Values after an unreadable file get " unsure": that
+# file may set them first. Match blocks are conditional: the rest of that file is skipped.
+if [ -r /etc/ssh/sshd_config ]; then
+  kv sshd_checked 1
+  awk '
+    function rd(file,   line, n, w, i, j, k, pat, cmd, g, list, m) {
+      if ((getline line < file) < 0) { print "sshd_unreadable=" file; unsure = 1; return }
+      do {
+        sub(/#.*/, "", line); sub(/^[ \t]+/, "", line)
+        n = split(line, w, /[ \t=]+/)
+        if (n < 2) continue
+        k = tolower(w[1])
+        if (k == "match") { print "sshd_match=1"; break }
+        if (k == "include") {
+          for (i = 2; i <= n; i++) {
+            pat = w[i]; if (pat !~ /^\//) pat = "/etc/ssh/" pat
+            cmd = "for f in " pat "; do [ -e \"$f\" ] && echo \"$f\"; done"
+            m = 0; while ((cmd | getline g) > 0) list[++m] = g
+            close(cmd)
+            for (j = 1; j <= m; j++) rd(list[j])
+          }
+          continue
+        }
+        if (k == "challengeresponseauthentication") k = "kbdinteractiveauthentication"
+        key = (k == "passwordauthentication") ? "sshd_password" : \
+              (k == "kbdinteractiveauthentication") ? "sshd_kbd" : \
+              (k == "permitrootlogin") ? "sshd_root" : ""
+        if (key != "" && !(key in seen)) {
+          seen[key] = 1
+          print key "=" tolower(w[2]) (unsure ? " unsure" : "")
+        }
+      } while ((getline line < file) > 0)
+      close(file)
+    }
+    BEGIN { rd("/etc/ssh/sshd_config") }' 2>/dev/null
+fi
+
+# host firewall: ufw switch (ufw.conf is world-readable), which firewall services run
+if has systemctl; then
+  kv fw_checked 1
+  [ -r /etc/ufw/ufw.conf ] && kv ufw_enabled "$(sed -n 's/^ENABLED=//p' /etc/ufw/ufw.conf | tr -d '"' | tail -n1)"
+  for u in ufw nftables firewalld; do
+    [ "$(systemctl is-active "$u" 2>/dev/null)" = active ] && kv fw_active "$u"
+  done
+  kv fail2ban "$(systemctl is-active fail2ban 2>/dev/null)"
+fi
+# listening TCP sockets (no root: no process names); loopback left out
+if has ss; then
+  ss -Htln 2>/dev/null | awk '{print $4}' |
+    grep -Ev '^(127\.|\[::1\]|\[::ffff:127\.)' | sort -u | sed 's/^/listen=/'
 fi
 
 # PHP: CLI default, every versioned binary, fpm sockets.

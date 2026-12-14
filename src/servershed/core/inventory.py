@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from enum import Enum
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
@@ -25,6 +26,8 @@ class Asset(BaseModel):
     provider: str | None = None
     docroot: str | list[str] | None = None   # one web root, or a list (several sites per account)
     php: str | None = None          # web PHP as set in the provider panel ("8.4"); ssh can't see it
+    updates: Literal["auto", "manual"] = "auto"   # manual: updated by hand on purpose (no ▲ for
+                                                  # missing unattended-upgrades, only i)
     notes: str | None = None
     sites: list[str] = []
 
