@@ -1,64 +1,16 @@
-"""WordPress and Drupal versions against their update services (cached, core/latest.py)."""
+"""Drupal versions against updates.drupal.org and Drupal's branch end dates
+(endoflife.date), both cached a day (core/latest.py)."""
 from __future__ import annotations
 
 import re
 import shlex
 from datetime import date
 
-from .. import Context, Facts, Finding, rule
-from ..common import ago
+from .. import Context, Finding, rule
+from ..common import ago, path_versions
 from ... import latest
 
-
 DRUPAL_SOON = 60    # Drupal ends a minor branch every six months: a shorter warning
-
-
-def _cms_sites(r: Facts, key: str) -> list[tuple[str, str]]:
-    """'wordpress' / 'drupal' facts "<path> <version>" -> (path, version)."""
-    out = []
-    for line in r.all(key):
-        path, _, ver = line.rpartition(" ")
-        if path and ver:
-            out.append((path, ver))
-    return out
-
-
-@rule("wordpress")
-def wordpress_versions(ctx: Context) -> list[Finding]:
-    """Each WordPress install against api.wordpress.org (cached a day, core/latest.py).
-    Behind within its branch: the newer one is a security / maintenance release (▲).
-    Branch without updates any more: no security fixes (■). Older branch that is fully
-    patched: still gets fixes, a newer major exists (i)."""
-    data = (ctx.latest or {}).get("wordpress")
-    if not data or not data.get("latest"):
-        return []
-    newest, branches = data["latest"], data["branches"]
-    out = []
-    for path, ver in _cms_sites(ctx, "wordpress"):
-        b = latest.branch(ver)
-        top = branches.get(b)
-        cd = f"cd {shlex.quote(path)} && "
-        if top is None:
-            if latest.vkey(ver) >= latest.vkey(newest):
-                continue                # newer than the service knows (pre-release)
-            out.append(Finding(
-                "wordpress", "fail", f"WordPress {ver} gets no security fixes",
-                f"{path}: the {b} branch is no longer maintained; {newest} is current",
-                cd + "wp core update && wp core update-db",
-                f"update to {newest} (backup first; check theme and plugins)"))
-        elif latest.vkey(ver) < latest.vkey(top):
-            out.append(Finding(
-                "wordpress", "warn", f"WordPress {ver} → {top}",
-                f"{path}: {top} is the security and maintenance release of {b}",
-                cd + "wp core update --minor && wp core update-db",
-                "update in wp-admin or with WP-CLI"))
-        elif b != latest.branch(newest):
-            out.append(Finding(
-                "wordpress", "info", f"WordPress {newest} available",
-                f"{path}: {ver} is patched, {b} still gets security fixes",
-                cd + "wp core update && wp core update-db",
-                "update when convenient (backup first; check theme and plugins)"))
-    return out
 
 
 @rule("drupal")
@@ -77,7 +29,7 @@ def drupal_versions(ctx: Context) -> list[Finding]:
     today = ctx.today
     insecure = set(data.get("insecure", []))
     out = []
-    for path, ver in _cms_sites(ctx, "drupal"):
+    for path, ver in path_versions(ctx, "drupal"):
         if not re.fullmatch(r"\d+\.\d+\.\d+", ver):
             continue
         b = latest.branch(ver)

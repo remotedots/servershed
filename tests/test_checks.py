@@ -75,8 +75,9 @@ def test_context_without_probe_reads_as_empty():
 def test_builtin_rules_register_in_topic_order():
     ids = [r.id for r in checks.REGISTRY]
     assert ids == ["os-eol", "reboot-pending", "grub-pin", "systemd", "apt", "unattended",
-                   "ssh-password", "firewall", "container", "php-eol", "wordpress", "drupal"]
-    assert TOPICS[0] == "system" and TOPICS[-1] == "cms"
+                   "ssh-password", "firewall", "container", "php-eol", "docroot", "wordpress",
+                   "drupal"]
+    assert TOPICS[0] == "system" and TOPICS[-1] == "drupal"
 
 
 def test_failed_probe_counts_as_no_probe():

@@ -45,6 +45,7 @@ FACT_OF = {
     "php-eol": "php (web)",
     "php-eol-fpm": "php-fpm",
     "php-eol-cli": "php cli",
+    "docroot": "docroot missing",
 }
 SEVERITY_STYLE = {"warn": "yellow", "fail": "red"}
 
