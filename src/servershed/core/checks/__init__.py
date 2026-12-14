@@ -36,7 +36,7 @@ RANK = {"info": 0, "warn": 1, "fail": 2}
 # Built-in topics: the order their probe snippets run in, and their findings are listed
 # in within one severity. A topic has a probe.sh, a rule.py, or both.
 TOPICS = ["system", "kernel", "systemd", "updates", "ssh", "firewall", "containers", "php",
-          "web", "cms"]
+          "webserver", "network", "cms"]
 
 
 def _today() -> date:      # tests patch this
