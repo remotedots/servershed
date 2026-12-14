@@ -41,6 +41,15 @@ if [ -n "${TMUX:-}" ]; then
   exec "$@"
 fi
 
+# In its own session the pane closes when the app ends: after a failure (bad inventory,
+# a traceback) keep it open until Enter, or the error vanishes with the session. Quit (0)
+# and Ctrl-C (130) close it at once.
+set -- sh -c '"$@"; rc=$?
+case $rc in 0|130) exit $rc ;; esac
+printf "\nservershed exited with status %s. Press Enter to close. " "$rc"
+read -r _
+exit $rc' servershed "$@"
+
 session=servershed
 if tmux has-session -t "=$session" 2>/dev/null; then
   tmux set-option -t "=$session:" status off

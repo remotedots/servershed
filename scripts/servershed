@@ -29,7 +29,13 @@ done
 if [ -z "$has_inv" ] && [ -z "${SERVERSHED_INVENTORY:-}" ] && [ ! -e inventory.yaml ] \
    && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/servershed/inventory.yaml" ] \
    && [ -e "$here/inventory.yaml" ]; then
-  set -- -i "$here/inventory.yaml" "$@"
+  # servershed-tmux reads --watch only as the first argument: keep it there
+  if [ "${1:-}" = "--watch" ]; then
+    shift
+    set -- --watch -i "$here/inventory.yaml" "$@"
+  else
+    set -- -i "$here/inventory.yaml" "$@"
+  fi
 fi
 
 # the TUI unless a subcommand other than `tui` (or a help flag) is given
