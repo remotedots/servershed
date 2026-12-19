@@ -18,6 +18,31 @@ def test_security_updates_warn_other_updates_info():
     assert evaluate(SHARED, mk(base(apt_upgradable="5", apt_security="2"))) == []
 
 
+UU_ON = dict(uu_installed="1", uu_periodic="1", uu_timer="enabled")
+
+
+def test_security_updates_newer_than_the_last_automatic_run_are_info():
+    # lists refreshed 1 h ago, automatic run 5 h ago: the next run installs them
+    [f] = evaluate(VPS, mk(base(apt_upgradable="9", apt_security="2", apt_lists_age_s="3600",
+                                uu_run_age_s="18000", **UU_ON)))
+    assert (f.rule, f.severity) == ("apt-security", "info")
+    assert f.reason.endswith("they came after the last automatic run (5 h ago), the next one installs them")
+
+
+def test_security_updates_stay_warn_when_the_automatic_run_left_them_or_is_stale():
+    sec = dict(apt_upgradable="9", apt_security="2", **UU_ON)
+    # the run came after the refresh and still left them
+    [f] = evaluate(VPS, mk(base(apt_lists_age_s="18000", uu_run_age_s="3600", **sec)))
+    assert f.severity == "warn" and f.reason.endswith("the last automatic run left them (not in its origins?)")
+    # last run 3 days ago: configured but not running
+    [f] = evaluate(VPS, mk(base(apt_lists_age_s="3600", uu_run_age_s=str(3 * 86400), **sec)))
+    assert f.severity == "warn"
+    # unattended-upgrades switched off: newer lists don't help
+    [f] = [g for g in evaluate(VPS, mk(base(apt_lists_age_s="3600", uu_run_age_s="18000",
+                                            **(sec | dict(uu_periodic="0"))))) if g.rule == "apt-security"]
+    assert f.severity == "warn"
+
+
 def test_unattended_missing_warns_with_setup_command():
     [f] = unattended_upgrades(VPS, facts_of(uu_installed="0", uu_timer="enabled"))
     assert (f.rule, f.severity) == ("unattended", "warn")

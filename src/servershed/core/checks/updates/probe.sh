@@ -22,4 +22,12 @@ if has dpkg-query && has apt-config; then
     -e 's/^Unattended-Upgrade::Remove-Unused-Kernel-Packages "\(.*\)";$/uu_remove_kernels=\1/p'
   has systemctl && kv uu_timer "$(systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null)"
   has apt-mark && apt-mark showhold 2>/dev/null | sed 's/^/apt_hold=/'
+  # seconds since the last package-list refresh and the last automatic run (world-readable,
+  # host clock, so no skew): lists newer than the run = the next run has not seen these
+  # updates yet. Ubuntu stamps a refresh; Debian doesn't, but lists/partial changes on each.
+  now=$(date +%s)
+  t=$(stat -c %Y /var/lib/apt/periodic/update-success-stamp 2>/dev/null ||
+      stat -c %Y /var/lib/apt/lists/partial 2>/dev/null) && kv apt_lists_age_s $((now - t))
+  t=$(stat -c %Y /var/lib/apt/periodic/unattended-upgrades-stamp 2>/dev/null) &&
+    kv uu_run_age_s $((now - t))
 fi

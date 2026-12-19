@@ -21,12 +21,41 @@ def apt_updates(ctx: Context) -> list[Finding]:
         return []
     cmd = "sudo apt update && sudo apt upgrade"
     if sec:
-        return [Finding("apt-security", "warn",
-                        f"{sec} security update{'s' if sec > 1 else ''} pending",
-                        f"{sec} of {up} upgradable packages come from the security archive",
+        title = f"{sec} security update{'s' if sec > 1 else ''} pending"
+        reason = f"{sec} of {up} upgradable packages come from the security archive"
+        lists, run = _age(ctx, "apt_lists_age_s"), _age(ctx, "uu_run_age_s")
+        if _uu_on(ctx) and lists is not None and run is not None:
+            if lists < run < UU_STALE_S:
+                return [Finding("apt-security", "info", title,
+                                f"{reason}; they came after the last automatic run "
+                                f"({_hours(run)} ago), the next one installs them",
+                                cmd, "nothing to do, or install them now")]
+            if run <= lists:
+                reason += "; the last automatic run left them (not in its origins?)"
+        return [Finding("apt-security", "warn", title, reason,
                         cmd, "install the updates (check for a pending reboot afterwards)")]
     return [Finding("apt", "info", f"{up} update{'s' if up > 1 else ''} available",
                     "no security updates among them", cmd, "install when convenient")]
+
+
+UU_STALE_S = 36 * 3600     # unattended-upgrades runs daily: older than this, it isn't running
+
+
+def _age(r: Facts, key: str) -> int | None:
+    try:
+        return int(r.get(key) or "")
+    except ValueError:
+        return None
+
+
+def _hours(s: int) -> str:
+    return f"{s // 3600} h" if s >= 3600 else f"{s // 60} min"
+
+
+def _uu_on(r: Facts) -> bool:
+    """unattended-upgrades installed, switched on, and its timer not disabled."""
+    return (r.get("uu_installed") == "1" and (r.get("uu_periodic") or "0") != "0"
+            and r.get("uu_timer") in (None, "enabled", "static"))
 
 
 UU_SETUP = ("sudo apt install unattended-upgrades apt-listchanges"
