@@ -30,12 +30,15 @@ def inner_argv(inventory: Path, dev: bool) -> list[str]:
 
 def new_session(argv: list[str], cwd: Path, cols: int, lines: int) -> list[list[str]]:
     """A fresh session at the terminal's size: no status bar (the app has its footer),
-    the pane kept after a failed exit. One tmux call, so even an instant crash can't
-    happen before remain-on-exit is set; then attach."""
+    the terminal titled "servershed" (this session only), the pane kept after a failed
+    exit. One tmux call, so even an instant crash can't happen before remain-on-exit is
+    set; then attach."""
     return [
         ["tmux", "new-session", "-d", "-s", SESSION, "-c", str(cwd),
          "-x", str(cols), "-y", str(lines), *argv,
          ";", "set-option", "-t", PANE, "status", "off",
+         ";", "set-option", "-t", PANE, "set-titles", "on",
+         ";", "set-option", "-t", PANE, "set-titles-string", SESSION,
          ";", "set-option", "-w", "-t", PANE, "remain-on-exit", "failed"],
         ["tmux", "attach-session", "-t", TARGET],
     ]

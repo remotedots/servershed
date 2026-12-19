@@ -16,11 +16,13 @@ def test_inner_command_is_this_servershed_without_tmux(monkeypatch, tmp_path):
     assert launch.inner_argv(Path("inventory.yaml"), dev=True)[-1] == "--dev"
 
 
-def test_new_session_without_status_bar_keeps_a_failed_pane(tmp_path):
+def test_new_session_without_status_bar_titled_keeps_a_failed_pane(tmp_path):
     create, attach = launch.new_session(["app"], tmp_path, 120, 40)
     assert create == ["tmux", "new-session", "-d", "-s", "servershed", "-c", str(tmp_path),
                       "-x", "120", "-y", "40", "app",
                       ";", "set-option", "-t", "=servershed:", "status", "off",
+                      ";", "set-option", "-t", "=servershed:", "set-titles", "on",
+                      ";", "set-option", "-t", "=servershed:", "set-titles-string", "servershed",
                       ";", "set-option", "-w", "-t", "=servershed:", "remain-on-exit", "failed"]
     assert attach == ["tmux", "attach-session", "-t", "=servershed"]
 
