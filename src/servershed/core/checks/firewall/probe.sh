@@ -7,6 +7,8 @@
 if has systemctl; then
   kv fw_checked 1
   [ -r /etc/ufw/ufw.conf ] && kv ufw_enabled "$(sed -n 's/^ENABLED=//p' /etc/ufw/ufw.conf | tr -d '"' | tail -n1)"
+  # `ufw enable` loads the rules at once, but ufw.service only runs at the next boot
+  kv ufw_boot "$(systemctl is-enabled ufw 2>/dev/null)"
   for u in ufw nftables firewalld; do
     [ "$(systemctl is-active "$u" 2>/dev/null)" = active ] && kv fw_active "$u"
   done

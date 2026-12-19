@@ -19,6 +19,13 @@ def test_ufw_needs_switch_and_service():
     assert host_firewall(VPS, facts_of("fw_active=nftables", fw_checked="1")) == []
 
 
+def test_ufw_enabled_since_boot_counts_before_the_service_ran():
+    # `ufw enable` loads the rules; ufw.service stays inactive until the next boot
+    assert host_firewall(VPS, facts_of(fw_checked="1", ufw_enabled="yes", ufw_boot="enabled")) == []
+    [f] = host_firewall(VPS, facts_of(fw_checked="1", ufw_enabled="yes", ufw_boot="disabled"))
+    assert f.title == "no host firewall"
+
+
 def test_docker_ports_bypass_ufw_only_when_docker_publishes_them_publicly():
     ufw = ("fw_active=ufw",)
     kw = dict(fw_checked="1", ufw_enabled="yes")

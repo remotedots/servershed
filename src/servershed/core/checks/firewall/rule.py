@@ -40,7 +40,10 @@ def host_firewall(ctx: Context) -> list[Finding]:
     outside port check, step 2B, is the real test). With ufw on, a port Docker publishes
     on a public address skips ufw's rules: open although ufw says closed (▲)."""
     active = ctx.all("fw_active")
-    ufw = "ufw" in active and (ctx.get("ufw_enabled") or "").lower() == "yes"
+    # ufw.service stays inactive until the next boot after `ufw enable`, which loads the
+    # rules at once: enabled at boot counts as running
+    ufw_service = "ufw" in active or ctx.get("ufw_boot") == "enabled"
+    ufw = ufw_service and (ctx.get("ufw_enabled") or "").lower() == "yes"
     other = [u for u in active if u != "ufw"]
     if not ufw and not other:
         ports = _public_ports(ctx)
