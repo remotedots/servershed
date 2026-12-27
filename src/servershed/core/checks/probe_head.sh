@@ -6,4 +6,4 @@
 kv() { printf '%s=%s\n' "$1" "$(printf '%s' "$2" | tr '\n\r' '  ')"; }
 has() { command -v "$1" >/dev/null 2>&1; }
 
-kv probe_version 8
+kv probe_version 9
