@@ -24,6 +24,7 @@ class Site:
     https_error: str | None = None      # no answer, or the certificate didn't verify
     status: int | None = None           # HTTP status of HEAD /
     cert_expires: datetime | None = None
+    at: datetime | None = None          # when it was checked
 
 
 _results: dict[str, Site] = {}
@@ -32,6 +33,11 @@ _results: dict[str, Site] = {}
 def current(hosts: list[str]) -> dict[str, Site]:
     """Results for these hosts that have been checked (missing = not checked yet)."""
     return {h: _results[h] for h in hosts if h in _results}
+
+
+def restore(checked: list[Site]) -> None:
+    """Put earlier results back (from the history) until these sites are checked again."""
+    _results.update({s.host: s for s in checked})
 
 
 def ascii_host(host: str) -> str:
@@ -80,6 +86,7 @@ async def check(hosts: list[str], on_done: Callable[[], None] = lambda: None) ->
     `on_done` is called after each one."""
     async def one(host: str) -> Site:
         site = await asyncio.to_thread(check_one, host)
+        site.at = datetime.now(timezone.utc)
         on_done()
         return site
 

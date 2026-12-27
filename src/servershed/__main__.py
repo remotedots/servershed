@@ -91,8 +91,9 @@ def cmd_tui(args: argparse.Namespace) -> int:
     inv = load_inventory(path)          # errors show here, before tmux takes the terminal
     if launch.wants_tmux(no_tmux):
         launch.start(path, dev)         # replaces this process
+    from .core.history import History
     from .tui.app import ServershedApp
-    app = ServershedApp(inv, dev=dev)
+    app = ServershedApp(inv, dev=dev, history=History())
     app.run()
     return app.return_code or 0
 

@@ -8,6 +8,7 @@ import shlex
 import tempfile
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from importlib.resources import files
 from typing import Callable
 
@@ -54,6 +55,7 @@ class ProbeResult:
     error: str | None = None
     raw: str = ""
     seconds: float = 0.0
+    at: datetime | None = None          # when it finished
 
     def get(self, key: str, default: str | None = None) -> str | None:
         v = self.facts.get(key)
@@ -128,7 +130,9 @@ async def probe(asset: Asset, timeout: float = 90,
     fd, log = tempfile.mkstemp(prefix="servershed-ssh-", suffix=".log")
     os.close(fd)
     try:
-        return await _probe(asset, timeout, start, log, on_topic)
+        r = await _probe(asset, timeout, start, log, on_topic)
+        r.at = datetime.now(timezone.utc)
+        return r
     finally:
         os.unlink(log)
 

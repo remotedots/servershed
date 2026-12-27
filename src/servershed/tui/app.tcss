@@ -76,7 +76,7 @@ FooterKey .footer-key--key {
 }
 
 /* ---------- detail ---------- */
-#detail-scroll, #detail {
+#main, #detail-scroll, #detail {
     background: transparent;
 }
 
@@ -84,8 +84,12 @@ FooterKey .footer-key--key {
     background-tint: transparent;
 }
 
-#detail-scroll {
+#main {
     width: 1fr;
+}
+
+#detail-scroll {
+    height: 1fr;
     padding: 0;             /* padding sits on #detail, so the scrollbar is at the edge */
     scrollbar-size-vertical: 1;
     scrollbar-background: transparent;
@@ -106,6 +110,31 @@ FooterKey .footer-key--key {
     link-color-hover: #7FB4E0;
     link-background-hover: transparent;
     link-style-hover: underline;
+}
+
+/* ---------- status bar: one dim line below the details, no background ---------- */
+#status {
+    height: 1;
+    padding: 0 4;               /* in line with the facts */
+    background: transparent;
+}
+
+#status > Static {
+    height: 1;
+    background: transparent;
+    color: ansi_default;
+    text-style: dim;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#status-busy {
+    width: 1fr;                 /* shortened first when the panel is narrow */
+}
+
+#status-updated {
+    width: auto;
+    margin-left: 2;
 }
 
 /* ---------- findings: a selectable list below the facts (mockup) ---------- */

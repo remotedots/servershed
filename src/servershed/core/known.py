@@ -11,7 +11,6 @@ site taken down on purpose goes away when its line is deleted by hand.
 YAML, so that deleting any line leaves a valid file. Real domains: lives outside the repo."""
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
@@ -20,6 +19,7 @@ import yaml
 from .collect import ProbeResult
 from .inventory import Asset, Kind
 from .sites import ascii_host
+from .state import state_dir
 
 HEADER = ("# Sites found in each server's nginx config, written by servershed.\n"
           "# Removed a site on purpose? Delete its line here.\n")
@@ -31,8 +31,7 @@ error: str | None = None                # the file can't be used (it's left alon
 
 
 def path() -> Path:
-    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return base / "servershed" / "sites.yaml"
+    return state_dir() / "sites.yaml"
 
 
 def key(host: str) -> str:

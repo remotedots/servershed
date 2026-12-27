@@ -4,21 +4,25 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import sqlite3
 import subprocess
+from typing import Callable
 
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import VerticalScroll
+from textual.containers import Vertical, VerticalScroll
 from textual.widget import Widget
 from textual.widgets import Footer, Header, ListItem, ListView, OptionList, Static
 from textual.widgets.option_list import Option
 
 from ..core import collect, known, latest, sites
 from ..core.collect import ProbeResult
+from ..core.history import History
 from ..core.inventory import Asset, Client, Inventory
 from ..core.checks import evaluate
 from . import clipboard, detail
+from .statusbar import StatusBar
 
 MARK = {
     "pending": ("…", "dim"),
@@ -101,13 +105,17 @@ class ServershedApp(App):
         Binding("q", "quit", "quit"),
     ]
 
-    def __init__(self, inventory: Inventory, concurrency: int = 8, dev: bool = False):
+    def __init__(self, inventory: Inventory, concurrency: int = 8, dev: bool = False,
+                 history: History | None = None):
         # ANSI mode: the terminal's own background shows through in the main panel
         # (header/footer get their theme colors back in app.tcss)
         # dev: reload app.tcss whenever it is saved
+        # history: remembers results between runs (None: every start is a first start)
         super().__init__(ansi_color=True, watch_css=dev)
         self.inventory = inventory
-        self.results: dict[str, ProbeResult | None] = {}
+        self.history = history
+        self.results: dict[str, ProbeResult | None] = {}    # newest probe, also while refreshing
+        self.last_good: dict[str, ProbeResult] = {}         # newest successful one
         self.assets: dict[str, tuple[Client, Asset]] = {
             a.name: (c, a) for c, a in inventory.assets()}
         self.raw = False
@@ -116,19 +124,21 @@ class ServershedApp(App):
         self.finding_index: dict[str, int] = {}     # selected finding per asset
         self._sem = asyncio.Semaphore(concurrency)
         self._sites_error: str | None = None        # last one shown
-        self.probing: dict[str, str] = {}           # asset -> what its probe is doing
+        self.probing: dict[str, str] = {}           # asset -> what its running probe is doing
         self.checking: dict[str, tuple[int, int]] = {}   # asset -> sites done, of how many
 
     # ---------- layout ----------
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield OptionList(*self._options(), id="estate")
-        # not focusable itself: Tab goes from the sidebar straight to the findings list
-        with VerticalScroll(id="detail-scroll", can_focus=False):
-            yield Static(id="detail")
-            yield Static(detail.FINDINGS_RULE, id="findings-rule")
-            yield ListView(id="findings")
-            yield Edge(id="findings-end")       # half line below the last finding
+        with Vertical(id="main"):
+            # not focusable itself: Tab goes from the sidebar straight to the findings list
+            with VerticalScroll(id="detail-scroll", can_focus=False):
+                yield Static(id="detail")
+                yield Static(detail.FINDINGS_RULE, id="findings-rule")
+                yield ListView(id="findings")
+                yield Edge(id="findings-end")   # half line below the last finding
+            yield StatusBar(id="status")
         yield Footer()
 
     def _options(self) -> list[Option]:
@@ -149,6 +159,7 @@ class ServershedApp(App):
     def on_mount(self) -> None:
         estate = self.query_one("#estate", OptionList)
         estate.focus()
+        self._restore()
         estate.action_first()           # first selectable row = first asset
         self.action_refresh_all()
         self.run_worker(self._refresh_latest(), group="latest")
@@ -156,7 +167,10 @@ class ServershedApp(App):
 
     # ---------- labels / detail ----------
     def _label(self, asset: Asset) -> Text:
+        """Mark and name; the mark is dim while a refresh may still change it."""
         mark, style = MARK[status(asset, self.results.get(asset.name))]
+        if asset.name in self.probing or asset.name in self.checking:
+            style = f"dim {style}"
         t = Text("  ")
         t.append(f"{mark} ", style=style)
         t.append(asset.name)
@@ -175,10 +189,18 @@ class ServershedApp(App):
         client, asset = sel
         r = self.results.get(asset.name)
         self.query_one("#detail", Static).update(detail.render(
-            client, asset, r, self.raw, self.probing.get(asset.name), self.checking.get(asset.name)))
-        found = detail.findings_for(asset, r, self.raw)
+            client, asset, r, self.raw, self.last_good.get(asset.name)))
+        self._show_status(asset)
+        found = detail.findings_for(asset, self.last_good.get(asset.name), self.raw)
         if (asset.name, found) != (self._findings_of, self.findings):
             self.call_later(self._fill_findings, asset.name, found)
+
+    def _show_status(self, asset: Asset) -> None:
+        """The status bar, if this asset is the selected one."""
+        sel = self._selected()
+        if sel and sel[1].name == asset.name:
+            self.query_one(StatusBar).show(asset, self.results.get(asset.name),
+                                           self.probing.get(asset.name), self.checking.get(asset.name))
 
     async def _fill_findings(self, name: str, found: list) -> None:
         """Rebuild the findings list; the selection stays on the same index per asset."""
@@ -234,21 +256,54 @@ class ServershedApp(App):
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
         self._show()
 
+    # ---------- history ----------
+    def _remember(self, use: Callable[[History], object]):
+        """Use the history. If that fails, say so once and go on without it."""
+        if self.history is None:
+            return None
+        try:
+            return use(self.history)
+        except (OSError, sqlite3.Error) as e:
+            self.notify(f"{self.history.path}: {e}", title="history is off for this session",
+                        severity="warning", timeout=10)
+            self.history = None
+            return None
+
+    def _restore(self) -> None:
+        """Show the last results until the refresh replaces them."""
+        self._load_sites()
+        for _, asset in self.inventory.assets():
+            if asset.probes:
+                last = self._remember(lambda h: h.last_probe(asset.name))
+                if last:
+                    self._set_result(asset, last)
+                    if not last.ok:
+                        good = self._remember(lambda h: h.last_probe(asset.name, ok_only=True))
+                        if good:
+                            self.last_good[asset.name] = good
+            sites.restore(self._remember(lambda h: h.last_sites(known.sites_of(asset))) or [])
+            self._refresh_asset(asset)
+
+    def _set_result(self, asset: Asset, r: ProbeResult) -> None:
+        self.results[asset.name] = r
+        if r.ok:
+            self.last_good[asset.name] = r
+
     # ---------- probing ----------
     async def _probe(self, asset: Asset) -> None:
         def on_topic(topic: str, i: int, n: int) -> None:
             self.probing[asset.name] = f"probing {i}/{n}: {topic}…"
-            self._show_if_selected(asset)
+            self._show_status(asset)
 
-        self.results[asset.name] = None
-        self.probing[asset.name] = "connecting…"
         self._refresh_asset(asset)
         async with self._sem:
             r = await collect.probe(asset, on_topic=on_topic)
         before = known.sites_of(asset)
         known.update(asset, r)
         self._saved_sites_error()
-        self.results[asset.name] = r
+        self._remember(lambda h: h.save_probe(r))
+        self._set_result(asset, r)
+        del self.probing[asset.name]
         self._refresh_asset(asset)
         added = [h for h in known.sites_of(asset) if h not in before]
         if added:                       # the others are being checked already
@@ -268,9 +323,6 @@ class ServershedApp(App):
         self.query_one("#estate", OptionList).replace_option_prompt(
             asset.name, self._label(asset))
         self._update_subtitle()
-        self._show_if_selected(asset)
-
-    def _show_if_selected(self, asset: Asset) -> None:
         sel = self._selected()
         if sel and sel[1].name == asset.name:
             self._show()
@@ -291,19 +343,23 @@ class ServershedApp(App):
             self.checking[asset.name] = (d + done, t + total)
             if d + done == t + total:
                 del self.checking[asset.name]
-            self._show_if_selected(asset)
+            self._show_status(asset)
 
         count(0, len(hosts))
-        await sites.check(hosts, on_done=lambda: count(1, 0))
+        self._refresh_asset(asset)
+        done = await sites.check(hosts, on_done=lambda: count(1, 0))
+        self._remember(lambda h: h.save_sites(list(done.values())))
         self._refresh_asset(asset)
 
     def _refresh(self, assets: list[Asset]) -> None:
+        """Start what isn't already running for these assets."""
         self._load_sites()
         for asset in assets:
-            if asset.probes:
+            if asset.probes and asset.name not in self.probing:
+                self.probing[asset.name] = "connecting…"
                 self.run_worker(self._probe(asset), group="probe")
             hosts = known.sites_of(asset)
-            if hosts:
+            if hosts and asset.name not in self.checking:
                 self.run_worker(self._check_sites(asset, hosts), group="sites")
 
     def action_refresh_all(self) -> None:

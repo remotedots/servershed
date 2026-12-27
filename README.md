@@ -34,6 +34,10 @@ Sites are checked from your machine at startup and on refresh: a DNS lookup and 
 assets, other web servers). Sites found in nginx are saved in `~/.local/state/servershed/sites.yaml`,
 so one that disappears from nginx gets a warning. Removed it on purpose? Delete its line there.
 
+Results are kept for a year in `~/.local/state/servershed/history.sqlite` (readable only by you),
+so the TUI starts with the last ones, their marks dim until the refresh is through. An unreachable
+server still shows its last known details. Deleting the file only loses the history.
+
 The only other network access: once a day the TUI asks api.wordpress.org,
 updates.drupal.org and endoflife.date for the current WordPress and Drupal releases
 and Drupal's end-of-support dates (public data only,

@@ -1,6 +1,8 @@
 """Render one asset's probe result as Rich renderables for the detail pane."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from rich.console import Group
 from rich.rule import Rule
 from rich.table import Table
@@ -262,18 +264,20 @@ def findings_for(asset: Asset, r: ProbeResult | None, raw: bool = False) -> list
     return evaluate(asset, r if (r is not None and r.ok) else None)
 
 
+def when(at: datetime) -> str:
+    return f"{at.astimezone():%d %b %H:%M}"
+
+
 def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = False,
-           probing: str | None = None, checking: tuple[int, int] | None = None):
+           last_good: ProbeResult | None = None):
     """The facts. The findings come below, as list items (finding_view).
-    `probing`: what a running probe is doing; `checking`: sites done, of how many."""
+    `r`: the newest probe; if it failed, the facts are those of `last_good`."""
     head = Text()
     head.append(asset.name, style="bold")
     head.append(f"   {client.name} · {asset.kind.value}")
     if asset.provider:
         head.append(f" · {asset.provider}")
-    if checking:                        # on this line, so nothing moves when it goes away
-        head.append(f"   checking sites {checking[0]}/{checking[1]}…", style="dim")
-    parts: list = [head, Text("")]
+    parts: list = [head]
     if asset.notes:
         parts.append(Text(asset.notes, style="italic dim"))
     if asset.ignore:
@@ -286,9 +290,13 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
         styles = _fact_styles(found)
         parts.append(_section("\nWeb", [("php (web)", asset.php), sites], styles) or Text(""))
         return Group(*parts)
-    if r is None or not r.ok:           # the sites are known and checked without the probe
-        parts.append(Text(f"\n{probing or 'probing…'}", style="dim") if r is None else
-                     Text(f"\nprobe failed: {r.error}", style="red"))
+    if r is not None and not r.ok:
+        parts.append(Text(f"\nprobe failed: {r.error}", style="red"))
+        r = last_good
+        if r is not None:
+            parts.append(Text("The last known details" + (f", from {when(r.at)}:" if r.at else ":"),
+                              style="dim"))
+    if r is None:                       # the sites are known and checked without the probe
         parts.append(_section("\nWeb", [sites]) or Text(""))
         return Group(*parts)
 
