@@ -16,6 +16,8 @@ NOW = datetime.now(timezone.utc)
 
 
 def probe(days_ago, ok=True, **facts):
+    """A check that long ago, of a host that started 100 days ago."""
+    facts = {"uptime_s": str(int((100 - days_ago) * 86400))} | facts
     raw = base(**facts) if ok else ""
     return ProbeResult(VPS.name, ok, parse(raw), None if ok else "timeout", raw, 1.0,
                        NOW - timedelta(days=days_ago))
@@ -47,6 +49,41 @@ def test_a_missing_fact_is_no_change_and_is_picked_up_again():
 def test_kernel_of_shared_hosting_is_not_tracked():
     assert texts(SHARED, probe(2, kernel="4.4.1", php_local="8.3.1 cli"),
                  probe(1, kernel="4.4.2", php_local="8.3.2 cli")) == ["php local | 8.3.1 → 8.3.2"]
+
+
+def up(days_ago, days):
+    return probe(days_ago, uptime_s=str(int(days * 86400)))
+
+
+def test_reboot_is_a_start_after_the_previous_check():
+    assert texts(VPS, up(3, 10), up(1, 12)) == []
+    booted = when(NOW - timedelta(days=2, seconds=1))
+    assert texts(VPS, up(3, 10), up(1, 1)) == [f"rebooted | up since {booted}"]
+    # up longer than at the check before, and still rebooted in between
+    assert len(texts(VPS, up(6, 1), up(1, 3))) == 1
+    assert texts(VPS, up(1, 0.5)) == []                         # nothing before to compare with
+
+
+def test_reboot_is_not_reported_twice_or_without_an_uptime():
+    assert len(texts(VPS, up(3, 10), up(2, 0.5), up(1, 1.5))) == 1
+    no_uptime = probe(1)
+    del no_uptime.facts["uptime_s"]
+    assert texts(VPS, up(3, 10), no_uptime) == []
+    assert texts(SHARED, up(3, 10), up(1, 1)) == []             # the provider's machine
+
+
+def test_wordpress_and_drupal_versions_per_site():
+    def sites(days_ago, **facts):
+        r = probe(days_ago)
+        r.facts.update(facts)
+        return r
+    old = sites(3, wordpress=["/srv/a 7.0.8", "/srv/b c 7.1.4"], drupal=["site/web 10.6.1"])
+    gone = sites(2, wordpress=["/srv/b c 7.1.4"])
+    new = sites(1, wordpress=["/srv/a 7.0.9", "/srv/b c 7.1.4", "/srv/new 7.2"],
+                drupal=["site/web 11.4.2"])
+    for asset in (VPS, SHARED):
+        assert texts(asset, old, gone, new) == ["wordpress /srv/a | 7.0.8 → 7.0.9",
+                                                "drupal site/web | 10.6.1 → 11.4.2"]
 
 
 def apt(days_ago, *updates, count=None):

@@ -1,8 +1,6 @@
 """Render one asset's probe result as Rich renderables for the detail pane."""
 from __future__ import annotations
 
-from datetime import datetime
-
 from rich.console import Group
 from rich.rule import Rule
 from rich.table import Table
@@ -14,6 +12,7 @@ from ..core.changes import WINDOW, Change
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client
 from ..core.checks import Finding, evaluate
+from ..core.checks.common import when
 from ..core.checks.containers.rule import container_trouble
 from ..core.checks.kernel.rule import newer_kernels
 
@@ -275,10 +274,6 @@ def findings_for(asset: Asset, r: ProbeResult | None, raw: bool = False) -> list
     if raw:
         return []
     return evaluate(asset, r if (r is not None and r.ok) else None)
-
-
-def when(at: datetime) -> str:
-    return f"{at.astimezone():%d %b %H:%M}"
 
 
 def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = False,

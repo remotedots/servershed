@@ -1,7 +1,7 @@
 """Helpers several topics share."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -16,6 +16,10 @@ def ago(d: date, today: date) -> str:
         return f"{abs(n)} days {'ago' if n >= 0 else 'from now'}"
     months = round(abs(n) / 30.4)
     return f"{months} months {'ago' if n >= 0 else 'from now'}"
+
+
+def when(at: datetime) -> str:
+    return f"{at.astimezone():%d %b %H:%M}"
 
 
 def names(units: list[str], limit: int = 4) -> str:

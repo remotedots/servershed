@@ -37,7 +37,7 @@ so one that disappears from nginx gets a warning. Removed it on purpose? Delete 
 Results are kept for a year in `~/.local/state/servershed/history.sqlite` (readable only by you),
 so the TUI starts with the last ones, their marks dim until the refresh is through. An unreachable
 server still shows its last known details. Below the findings: what changed in the last 7 days
-(kernel, PHP and package updates so far). Deleting the file only loses the history.
+(reboots, kernel, PHP, WordPress, Drupal and package updates so far). Deleting the file only loses the history.
 
 The only other network access: once a day the TUI asks api.wordpress.org,
 updates.drupal.org and endoflife.date for the current WordPress and Drupal releases

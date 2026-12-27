@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Iterator
 
+from .checks.common import path_versions, when
 from .checks.updates.rule import Update, pending, summary
 from .collect import ProbeResult
 from .inventory import Asset, Kind
@@ -42,6 +43,39 @@ class Value:
 
 
 @dataclass(frozen=True)
+class Versions:
+    """A fact with one version per path ("wordpress=/srv/www/example.org 7.0.9"), each path
+    compared like a Value. Paths that appear or go are no change."""
+    key: str
+    label: str
+    kinds: frozenset[Kind] = frozenset(Kind)
+
+    def find(self, probes: list[ProbeResult]) -> Iterator[Change]:
+        old: dict[str, str] = {}
+        for r in probes:
+            for path, new in path_versions(r, self.key):
+                if path in old and new != old[path]:
+                    yield Change(r.at, f"{self.label} {path}", f"{old[path]} → {new}")
+                old[path] = new
+
+
+@dataclass(frozen=True)
+class Reboot:
+    """The host started after the check before this one (however many times)."""
+    kinds: frozenset[Kind] = frozenset({Kind.vps})
+
+    def find(self, probes: list[ProbeResult]) -> Iterator[Change]:
+        for old, r in zip(probes, probes[1:]):
+            uptime = r.get("uptime_s") or ""
+            if not uptime.isdigit():
+                continue
+            # the probe read the uptime at some point while it ran: take its start
+            started = r.at - timedelta(seconds=r.seconds + int(uptime))
+            if started > old.at:
+                yield Change(r.at, "rebooted", f"up since {when(started)}")
+
+
+@dataclass(frozen=True)
 class Packages:
     """Package updates: one was pending and no longer is, or is pending again from a newer
     installed version. (Removing the package looks the same.) One line per check."""
@@ -64,9 +98,12 @@ class Packages:
 
 
 TRACKED = [
+    Reboot(),
     Value("kernel", "kernel", frozenset({Kind.vps})),       # shared: the provider's business
     Value("php_cli", "php cli"),
     Value("php_local", "php local"),
+    Versions("wordpress", "wordpress"),
+    Versions("drupal", "drupal"),
     Packages(),
 ]
 
