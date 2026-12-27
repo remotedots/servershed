@@ -10,6 +10,7 @@ from rich.style import Style
 from rich.text import Text
 
 from ..core import known
+from ..core.changes import WINDOW, Change
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client
 from ..core.checks import Finding, evaluate
@@ -255,6 +256,18 @@ def finding_view(f: Finding) -> Table:
 
 
 FINDINGS_RULE = Rule(Text("─ findings", style="dim"), align="left", style="bright_black")
+
+
+def changes_view(changes: list[Change]) -> Group:
+    """What changed lately, below the findings: when, what, and at the right edge the versions."""
+    t = Table.grid(padding=(0, 2), expand=True)
+    t.add_column(style="dim", width=KEY_WIDTH, no_wrap=True)
+    t.add_column()
+    t.add_column(style="dim", justify="right", ratio=1)
+    for c in changes:
+        t.add_row(when(c.at), c.text, c.detail)
+    title = f"─ changes, last {WINDOW.days} days"
+    return Group(Rule(Text(title, style="dim"), align="left", style="bright_black"), Text(""), t)
 
 
 def findings_for(asset: Asset, r: ProbeResult | None, raw: bool = False) -> list[Finding]:

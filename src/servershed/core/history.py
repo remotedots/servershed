@@ -36,6 +36,14 @@ def _time(at: float) -> datetime:
     return datetime.fromtimestamp(at, timezone.utc)
 
 
+PROBE = "at, ok, error, seconds, raw"
+
+
+def _probe(asset: str, row: tuple) -> ProbeResult:
+    at, ok, error, seconds, raw = row
+    return ProbeResult(asset, bool(ok), parse(raw), error, raw, seconds, _time(at))
+
+
 def _dump(site: Site) -> str:
     d = asdict(site)
     del d["host"], d["at"]              # columns of their own
@@ -92,12 +100,18 @@ class History:
     def last_probe(self, asset: str, ok_only: bool = False) -> ProbeResult | None:
         """The asset's newest probe, or its newest successful one."""
         row = self._db().execute(
-            "SELECT at, ok, error, seconds, raw FROM probes WHERE asset = ? AND ok >= ? "
+            f"SELECT {PROBE} FROM probes WHERE asset = ? AND ok >= ? "
             "ORDER BY at DESC LIMIT 1", (asset, int(ok_only))).fetchone()
-        if row is None:
-            return None
-        at, ok, error, seconds, raw = row
-        return ProbeResult(asset, bool(ok), parse(raw), error, raw, seconds, _time(at))
+        return _probe(asset, row) if row else None
+
+    def probes_since(self, asset: str, since: datetime) -> list[ProbeResult]:
+        """The asset's successful probes since then, oldest first, plus the last one before
+        (what the first of them can be compared with)."""
+        rows = self._db().execute(
+            f"SELECT {PROBE} FROM probes WHERE asset = :asset AND ok AND at >= coalesce("
+            "(SELECT max(at) FROM probes WHERE asset = :asset AND ok AND at < :since), :since) "
+            "ORDER BY at", {"asset": asset, "since": since.timestamp()})
+        return [_probe(asset, row) for row in rows]
 
     # ---------- site checks ----------
     def save_sites(self, checked: list[Site]) -> None:

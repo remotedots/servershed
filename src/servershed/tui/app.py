@@ -6,6 +6,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+from datetime import datetime, timezone
 from typing import Callable
 
 from rich.text import Text
@@ -17,6 +18,7 @@ from textual.widgets import Footer, Header, ListItem, ListView, OptionList, Stat
 from textual.widgets.option_list import Option
 
 from ..core import collect, known, latest, sites
+from ..core.changes import WINDOW, Change, changes
 from ..core.collect import ProbeResult
 from ..core.history import History
 from ..core.inventory import Asset, Client, Inventory
@@ -116,6 +118,7 @@ class ServershedApp(App):
         self.history = history
         self.results: dict[str, ProbeResult | None] = {}    # newest probe, also while refreshing
         self.last_good: dict[str, ProbeResult] = {}         # newest successful one
+        self.changes: dict[str, list[Change]] = {}          # lately, newest first
         self.assets: dict[str, tuple[Client, Asset]] = {
             a.name: (c, a) for c, a in inventory.assets()}
         self.raw = False
@@ -138,6 +141,7 @@ class ServershedApp(App):
                 yield Static(detail.FINDINGS_RULE, id="findings-rule")
                 yield ListView(id="findings")
                 yield Edge(id="findings-end")   # half line below the last finding
+                yield Static(id="changes")
             yield StatusBar(id="status")
         yield Footer()
 
@@ -191,6 +195,10 @@ class ServershedApp(App):
         self.query_one("#detail", Static).update(detail.render(
             client, asset, r, self.raw, self.last_good.get(asset.name)))
         self._show_status(asset)
+        changed = [] if self.raw else self.changes.get(asset.name, [])
+        view = self.query_one("#changes", Static)
+        view.display = bool(changed)
+        view.update(detail.changes_view(changed))
         found = detail.findings_for(asset, self.last_good.get(asset.name), self.raw)
         if (asset.name, found) != (self._findings_of, self.findings):
             self.call_later(self._fill_findings, asset.name, found)
@@ -281,8 +289,14 @@ class ServershedApp(App):
                         good = self._remember(lambda h: h.last_probe(asset.name, ok_only=True))
                         if good:
                             self.last_good[asset.name] = good
+                self._find_changes(asset)
             sites.restore(self._remember(lambda h: h.last_sites(known.sites_of(asset))) or [])
             self._refresh_asset(asset)
+
+    def _find_changes(self, asset: Asset) -> None:
+        since = datetime.now(timezone.utc) - WINDOW
+        probes = self._remember(lambda h: h.probes_since(asset.name, since)) or []
+        self.changes[asset.name] = changes(asset, probes)
 
     def _set_result(self, asset: Asset, r: ProbeResult) -> None:
         self.results[asset.name] = r
@@ -303,6 +317,7 @@ class ServershedApp(App):
         self._saved_sites_error()
         self._remember(lambda h: h.save_probe(r))
         self._set_result(asset, r)
+        self._find_changes(asset)
         del self.probing[asset.name]
         self._refresh_asset(asset)
         added = [h for h in known.sites_of(asset) if h not in before]

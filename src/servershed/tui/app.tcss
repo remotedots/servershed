@@ -187,6 +187,12 @@ FooterKey .footer-key--key {
     background-tint: transparent;
 }
 
+/* ---------- changes: plain lines below the findings ---------- */
+#changes {
+    padding: 0 4 1 4;
+    background: transparent;
+}
+
 /* ---------- notifications (Textual toasts) ---------- */
 /* one blank line between a toast and the footer (Textual's 1 only clears the footer) */
 ToastRack {
