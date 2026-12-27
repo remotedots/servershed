@@ -65,11 +65,12 @@ def _public(addrs: list[str]) -> set[str]:
 def site_dns(ctx: Context) -> list[Finding]:
     """A / AAAA of a site against the VPS's own addresses (▲ when they point
     elsewhere: the November IPv6 incident). Skipped for a family the VPS has no public
-    address in (NAT: home server, cloud VM), since then DNS can't match by design."""
+    address in (NAT: home server, cloud VM), since then DNS can't match by design, and for
+    a site in `ignore:` as "site-dns:<site>" (e.g. another server in front of this one)."""
     v4, v6 = _public(ctx.all("ipv4")), _public(ctx.all("ipv6"))
     out = []
     for host, s in ctx.sites.items():
-        if s.dns_error:
+        if s.dns_error or f"site-dns:{host}" in ctx.asset.ignore:
             continue
         wrong = ([a for a in s.a if v4 and a not in v4] +
                  [a for a in s.aaaa if v6 and a not in v6] +

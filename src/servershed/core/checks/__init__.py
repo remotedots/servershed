@@ -146,7 +146,7 @@ def evaluate(asset: Asset, probe: ProbeResult | None, today: date | None = None)
 def unknown_ignores(ids: list[str]) -> list[str]:
     """Ids in an `ignore:` list that name no rule (typos would silently ignore nothing)."""
     known = {r.id for r in REGISTRY}
-    return [i for i in ids if i not in known]
+    return [i for i in ids if i not in known and not i.startswith("site-dns:")]   # one site
 
 
 for _topic in TOPICS:          # registration happens on import, in TOPICS order

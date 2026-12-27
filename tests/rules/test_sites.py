@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from support import SHARED, base, mk
 
 from servershed.core import sites
-from servershed.core.checks import evaluate
+from servershed.core.checks import evaluate, unknown_ignores
 from servershed.core.inventory import Asset
 from servershed.core.sites import Site
 
@@ -70,6 +70,11 @@ def test_dns_against_the_vps_addresses(monkeypatch):
     assert [(f.rule, f.title) for f in got] == [
         ("site-dns", "b.example points elsewhere"), ("site-dns", "c.example points elsewhere")]
     assert got[1].reason == "DNS has 2001:db8::dead, not an address of this server"
+    vps.ignore = ["site-dns:b.example"]                 # that site only
+    got = found(vps, right, wrong_v4, stale_v6,
+                facts="ipv4=203.0.113.5/24\nipv6=2001:db8::5/64\n")
+    assert [f.title for f in got] == ["c.example points elsewhere"]
+    assert unknown_ignores([*vps.ignore, "site-dn:b.example"]) == ["site-dn:b.example"]
 
 
 def test_dns_is_skipped_behind_nat_and_on_shared_hosting():
