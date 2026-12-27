@@ -10,6 +10,7 @@ if [ -r /etc/os-release ]; then
   kv os_id "$ID"
   kv os_version "$VERSION_ID"
   kv os_name "$PRETTY_NAME"
+  [ -n "$VERSION_CODENAME" ] && kv os_codename "$VERSION_CODENAME"
 fi
 
 [ -r /proc/uptime ] && kv uptime_s "$(cut -d. -f1 /proc/uptime)"

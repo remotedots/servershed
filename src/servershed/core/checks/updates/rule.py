@@ -1,9 +1,68 @@
 """Package updates: pending apt updates, automatic security updates."""
 from __future__ import annotations
 
+from typing import NamedTuple
+
+from . import sources
 from .. import Context, Facts, Finding, rule
+from ..common import names
 from ..kernel.rule import grub_pinned_kernel
 from ...inventory import Kind
+
+
+SHOW = 5        # package names in one text; the rest is counted
+
+
+class Update(NamedTuple):
+    """One pending package update, as the probe lists them (apt_update)."""
+    name: str
+    old: str            # installed version, "-" if none
+    new: str
+    security: bool
+
+    @property
+    def versions(self) -> str:
+        return self.new if self.old == "-" else f"{self.old} → {self.new}"
+
+
+def pending(r: Facts) -> list[Update]:
+    """The pending updates by name; empty for older probes, which only counted."""
+    parts = [u.split() for u in r.all("apt_update")]
+    return [Update(*p[:3], p[-1] == "security") for p in parts if len(p) >= 3]
+
+
+def summary(updates: list[Update]) -> str:
+    """One update with its versions, several by name, many as "a, b, c, d, e +7 more"."""
+    if len(updates) == 1:
+        return f"{updates[0].name} {updates[0].versions}"
+    return names([u.name for u in updates], SHOW)
+
+
+def _packages(updates: list[Update]) -> str:
+    """The summary, to put before a reason."""
+    return f"{summary(updates)}; " if updates else ""
+
+
+def _manual(r: Facts, updates: list[Update]) -> dict[str, list[Update]]:
+    """Of these updates, the ones that won't install themselves, by source."""
+    out: dict[str, list[Update]] = {}
+    if _uu_on(r) and r.all("uu_origin"):
+        for u in updates:
+            found = sources.of_package(r, u.name)
+            if found and not any(sources.is_automatic(r, s) for s in found):
+                out.setdefault(sources.name(r, found[0]), []).append(u)
+    return out
+
+
+def _manual_note(manual: dict[str, list[Update]], total: int) -> str:
+    """"; not installed automatically (deb.sury.org)", or with numbers when it's not all of
+    them or several sources."""
+    if not manual:
+        return ""
+    if len(manual) == 1 and sum(map(len, manual.values())) == total:
+        return f"; not installed automatically ({next(iter(manual))})"
+    return "; not installed automatically: " + ", ".join(
+        f"{len(us)} from {name}" for name, us in manual.items())
 
 
 @rule("apt", kinds={Kind.vps})
@@ -20,22 +79,34 @@ def apt_updates(ctx: Context) -> list[Finding]:
     if not up and not sec:
         return []
     cmd = "sudo apt update && sudo apt upgrade"
+    updates = pending(ctx)
+    manual = _manual(ctx, updates)
+    note = _manual_note(manual, up)
     if sec:
         title = f"{sec} security update{'s' if sec > 1 else ''} pending"
-        reason = f"{sec} of {up} upgradable packages come from the security archive"
+        reason = (_packages([u for u in updates if u.security]) +
+                  f"{sec} of {up} upgradable packages come from the security archive")
         lists, run = _age(ctx, "apt_lists_age_s"), _age(ctx, "uu_run_age_s")
-        if _uu_on(ctx) and lists is not None and run is not None:
+        waits = any(u.security for us in manual.values() for u in us)   # for a person
+        if _uu_on(ctx) and not waits and lists is not None and run is not None:
             if lists < run < UU_STALE_S:
                 return [Finding("apt-security", "info", title,
                                 f"{reason}; they came after the last automatic run "
-                                f"({_hours(run)} ago), the next one installs them",
+                                f"({_hours(run)} ago), the next one installs them{note}",
                                 cmd, "nothing to do, or install them now")]
             if run <= lists:
                 reason += "; the last automatic run left them (not in its origins?)"
-        return [Finding("apt-security", "warn", title, reason,
+        return [Finding("apt-security", "warn", title, reason + note,
                         cmd, "install the updates (check for a pending reboot afterwards)")]
+    # another source doesn't say which of its updates fix security problems
+    unsaid = any(not sources.is_distro(ctx, s) for u in updates
+                 for s in sources.of_package(ctx, u.name))
+    if up == 1:
+        kind = "not marked as a security update" if unsaid else "not a security update"
+    else:
+        kind = "none marked as a security update" if unsaid else "no security updates among them"
     return [Finding("apt", "info", f"{up} update{'s' if up > 1 else ''} available",
-                    "no security updates among them", cmd, "install when convenient")]
+                    _packages(updates) + kind + note, cmd, "install when convenient")]
 
 
 UU_STALE_S = 36 * 3600     # unattended-upgrades runs daily: older than this, it isn't running

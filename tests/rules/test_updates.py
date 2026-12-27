@@ -90,3 +90,67 @@ def test_unattended_on_but_os_outside_default_origins_is_info():
     [f] = unattended_upgrades(VPS, facts_of(uu_installed="1", uu_periodic="1", os_id="raspbian"))
     assert (f.severity, f.title) == ("info", "automatic updates may not cover this OS")
     assert unattended_upgrades(VPS, facts_of(uu_installed="1", uu_periodic="1")) == []
+
+
+# ---------- package names ----------
+def pending(*updates, security):
+    lines = "".join(f"apt_update={u}\n" for u in updates)
+    return mk(base(apt_upgradable=str(len(updates)), apt_security=str(security)) + lines)
+
+
+def test_one_update_shows_both_versions():
+    [f] = evaluate(VPS, pending("nginx 1.22.1-9 1.22.1-10", security=0))
+    assert f.title == "1 update available"
+    assert f.reason == "nginx 1.22.1-9 → 1.22.1-10; not a security update"
+    [f] = evaluate(VPS, pending("libnew - 1.0-1", security=0))
+    assert f.reason == "libnew 1.0-1; not a security update"
+
+
+def test_several_updates_show_names_and_count_the_rest():
+    [f] = evaluate(VPS, pending(*(f"p{i} 1 2" for i in range(5)), security=0))
+    assert f.reason == "p0, p1, p2, p3, p4; no security updates among them"
+    [f] = evaluate(VPS, pending(*(f"p{i} 1 2" for i in range(17)), security=0))
+    assert f.reason.startswith("p0, p1, p2, p3, p4 +12 more; ")
+
+
+def test_security_finding_names_only_the_security_updates():
+    [f] = evaluate(VPS, pending("curl 1 2", "openssl 3.0.1 3.0.2 security", security=1))
+    assert (f.rule, f.title) == ("apt-security", "1 security update pending")
+    assert f.reason.startswith("openssl 3.0.1 → 3.0.2; 1 of 2 upgradable")
+
+
+def run_probe(tmp_path, script):
+    import os
+    import subprocess
+    from pathlib import Path
+    from servershed.core.collect import parse
+    checks = Path(__file__).parents[2] / "src/servershed/core/checks"
+    fake = tmp_path / "apt-get"
+    fake.write_text("#!/bin/sh\n" + script)
+    fake.chmod(0o755)
+    out = subprocess.run(
+        ["sh", "-s"], capture_output=True, text=True,
+        input=(checks / "probe_head.sh").read_text() + (checks / "updates/probe.sh").read_text(),
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}).stdout
+    return parse(out)
+
+
+def test_probe_reads_apts_simulation(tmp_path):
+    facts = run_probe(tmp_path, """cat <<'X'
+Reading package lists...
+Inst php-common [2:108+x] (2:109+x bookworm [all])
+Inst debian-security-support [1:12] (1:13 Debian:12.9/stable [all])
+Inst openssl [3.0.1] (3.0.2 Debian:12.9/stable, Debian-Security:12/stable-security [amd64])
+Inst libnew (1.0-1 Debian:12.9/stable [amd64])
+Conf openssl (3.0.2 Debian-Security:12/stable-security [amd64])
+X
+""")
+    assert facts["apt_update"] == ["php-common 2:108+x 2:109+x", "debian-security-support 1:12 1:13",
+                                   "openssl 3.0.1 3.0.2 security", "libnew - 1.0-1"]
+    assert facts["apt_upgradable"] == ["4"] and facts["apt_security"] == ["1"]
+
+
+def test_probe_nothing_pending_and_apt_failing(tmp_path):
+    facts = run_probe(tmp_path, "echo 'Reading package lists...'\n")
+    assert facts["apt_upgradable"] == ["0"] and "apt_update" not in facts
+    assert "apt_upgradable" not in run_probe(tmp_path, "exit 100\n")
