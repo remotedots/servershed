@@ -102,8 +102,6 @@ def test_one_update_shows_both_versions():
     [f] = evaluate(VPS, pending("nginx 1.22.1-9 1.22.1-10", security=0))
     assert f.title == "1 update available"
     assert f.reason == "nginx 1.22.1-9 → 1.22.1-10; not a security update"
-    [f] = evaluate(VPS, pending("libnew - 1.0-1", security=0))
-    assert f.reason == "libnew 1.0-1; not a security update"
 
 
 def test_several_updates_show_names_and_count_the_rest():
@@ -146,8 +144,21 @@ Conf openssl (3.0.2 Debian-Security:12/stable-security [amd64])
 X
 """)
     assert facts["apt_update"] == ["php-common 2:108+x 2:109+x", "debian-security-support 1:12 1:13",
-                                   "openssl 3.0.1 3.0.2 security", "libnew - 1.0-1"]
-    assert facts["apt_upgradable"] == ["4"] and facts["apt_security"] == ["1"]
+                                   "openssl 3.0.1 3.0.2 security"]
+    assert facts["apt_upgradable"] == ["3"] and facts["apt_security"] == ["1"]
+
+
+def test_probe_sees_a_kernel_update_that_brings_new_packages(tmp_path):
+    # like apt-get: without --with-new-pkgs the kernel is kept back
+    facts = run_probe(tmp_path, """echo 'Inst tool [1] (2 Debian:12.9/stable [all])'
+case "$*" in *--with-new-pkgs*) cat <<'X'
+Inst linux-image-6.1.0-60-amd64 (6.1.9-1 Debian-Security:12/stable-security [amd64])
+Inst linux-image-amd64 [6.1.8-1] (6.1.9-1 Debian-Security:12/stable-security [amd64]) []
+X
+esac
+""")
+    assert facts["apt_update"] == ["tool 1 2", "linux-image-amd64 6.1.8-1 6.1.9-1 security"]
+    assert facts["apt_upgradable"] == ["2"] and facts["apt_security"] == ["1"]
 
 
 def test_probe_nothing_pending_and_apt_failing(tmp_path):

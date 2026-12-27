@@ -16,13 +16,13 @@ SHOW = 5        # package names in one text; the rest is counted
 class Update(NamedTuple):
     """One pending package update, as the probe lists them (apt_update)."""
     name: str
-    old: str            # installed version, "-" if none
+    old: str            # installed version
     new: str
     security: bool
 
     @property
     def versions(self) -> str:
-        return self.new if self.old == "-" else f"{self.old} → {self.new}"
+        return f"{self.old} → {self.new}"
 
 
 def pending(r: Facts) -> list[Update]:
@@ -67,7 +67,7 @@ def _manual_note(manual: dict[str, list[Update]], total: int) -> str:
 
 @rule("apt", kinds={Kind.vps})
 def apt_updates(ctx: Context) -> list[Finding]:
-    """Pending apt updates (simulated `apt-get -s upgrade`, no root). Security updates
+    """Pending apt updates (simulated `apt upgrade`, no root). Security updates
     are a warning; other updates only info (no status change). The counts are as of the
     host's last `apt update`, so they can be low; the command refreshes first.
     Shared hosting: the provider's packages, not ours."""

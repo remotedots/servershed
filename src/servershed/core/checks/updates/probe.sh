@@ -2,16 +2,17 @@
 # Runs in its own subshell after probe_head.sh (kv, has); "$@" = the asset's docroots.
 
 # pending package updates (simulation, works without root), one line each:
-#   apt_update=<package> <installed version, - if none> <new version> [security]
+#   apt_update=<package> <installed version> <new version> [security]
 # from "Inst nginx [1.22.1-9] (1.22.1-10 Debian-Security:12/stable-security [amd64])".
+# --with-new-pkgs as `apt upgrade` does: without it, updates that bring a new package (every
+# new kernel) are kept back and go unseen. Those new packages themselves aren't updates.
 # apt failing or timing out gives no facts at all, not "up to date"
-if has apt-get && inst=$(LC_ALL=C timeout 30 apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null); then
+if has apt-get && inst=$(LC_ALL=C timeout 30 apt-get -s -o Debug::NoLocking=1 --with-new-pkgs upgrade 2>/dev/null); then
   printf '%s\n' "$inst" | awk '
-    $1 == "Inst" {
-      old = "-"; i = 3
-      if ($3 ~ /^\[/) { old = substr($3, 2, length($3) - 2); i = 4 }
-      new = $i; gsub(/[()]/, "", new)
-      from = ""; for (k = i + 1; k <= NF; k++) from = from " " tolower($k)
+    $1 == "Inst" && $3 ~ /^\[/ {
+      old = substr($3, 2, length($3) - 2)
+      new = $4; gsub(/[()]/, "", new)
+      from = ""; for (k = 5; k <= NF; k++) from = from " " tolower($k)
       s = from ~ /security/; up++; sec += s
       print "apt_update=" $2 " " old " " new (s ? " security" : "")
     }
@@ -22,7 +23,7 @@ fi
 #   apt_from=<package> <the source's release line, plus its site>
 # "apt-cache policy" lists the sources with their release lines, "apt-cache policy <package>"
 # the versions with their sources; both name a source alike ("https://... noble/main amd64 Packages")
-pending=$(printf '%s\n' "${inst:-}" | awk '$1 == "Inst" { print $2 }')
+pending=$(printf '%s\n' "${inst:-}" | awk '$1 == "Inst" && $3 ~ /^\[/ { print $2 }')
 if [ -n "$pending" ] && has apt-cache; then
   { LC_ALL=C apt-cache policy; echo "=== packages"; LC_ALL=C apt-cache policy $pending; } 2>/dev/null |
     awk '
