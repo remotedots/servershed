@@ -298,12 +298,8 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
         styles = _fact_styles(found)
         parts.append(_section("\nWeb", [("php (web)", asset.php), sites], styles) or Text(""))
         return Group(*parts)
-    if r is not None and not r.ok:
-        parts.append(Text(f"\nprobe failed: {r.error}", style="red"))
+    if r is not None and not r.ok:      # the status bar says so, and how old these are
         r = last_good
-        if r is not None:
-            parts.append(Text("The last known details" + (f", from {when(r.at)}:" if r.at else ":"),
-                              style="dim"))
     if r is None:                       # the sites are known and checked without the probe
         parts.append(_section("\nWeb", [sites]) or Text(""))
         return Group(*parts)

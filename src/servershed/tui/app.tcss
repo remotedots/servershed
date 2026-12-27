@@ -132,6 +132,11 @@ FooterKey .footer-key--key {
     width: 1fr;                 /* shortened first when the panel is narrow */
 }
 
+#status > #status-busy.failed {
+    color: ansi_red;
+    text-style: none;
+}
+
 #status-updated {
     width: auto;
     margin-left: 2;

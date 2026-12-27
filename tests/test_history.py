@@ -131,7 +131,9 @@ def test_unreachable_server_shows_its_last_known_details(monkeypatch, history):
         await pilot.pause()
         await pilot.pause()
         text = screen(app)
-        assert "probe failed: timeout" in text and f"The last known details, from {when(NOW - timedelta(days=1))}" in text
+        busy = app.query_one("#status-busy")
+        assert str(busy.render()) == "probe failed: timeout" and busy.has_class("failed")
+        assert f"last updated {when(NOW - timedelta(days=1))}" in text
         assert "Old OS" in text and mark(app, VPS)[0] == "✖"
         assert "apt-security" in [f.rule for f in app.findings]
     run_app([VPS], history, check)

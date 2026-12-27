@@ -207,8 +207,9 @@ class ServershedApp(App):
         """The status bar, if this asset is the selected one."""
         sel = self._selected()
         if sel and sel[1].name == asset.name:
-            self.query_one(StatusBar).show(asset, self.results.get(asset.name),
-                                           self.probing.get(asset.name), self.checking.get(asset.name))
+            self.query_one(StatusBar).show(
+                asset, self.results.get(asset.name), self.last_good.get(asset.name),
+                self.probing.get(asset.name), self.checking.get(asset.name))
 
     async def _fill_findings(self, name: str, found: list) -> None:
         """Rebuild the findings list; the selection stays on the same index per asset."""
