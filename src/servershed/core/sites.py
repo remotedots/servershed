@@ -1,7 +1,7 @@
-"""Watched sites, checked from this machine (no ssh): DNS and HTTPS with its certificate.
+"""Sites, checked from this machine (no ssh): DNS and HTTPS with its certificate.
 
 Like core/latest.py, results live in a module-level cache that the rules read through the
-Context (checks/sites). One HEAD request per site per refresh, nothing else."""
+Context (checks/sites). One HEAD request per site of an asset per refresh, nothing else."""
 from __future__ import annotations
 
 import asyncio

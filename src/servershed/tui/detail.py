@@ -7,6 +7,7 @@ from rich.table import Table
 from rich.style import Style
 from rich.text import Text
 
+from ..core import known
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client
 from ..core.checks import Finding, evaluate
@@ -274,19 +275,17 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
     if asset.ignore:
         parts.append(Text(f"ignored: {', '.join(asset.ignore)}", style="dim"))
 
+    sites = ("sites", _site_links(known.sites_of(asset)))
     if not asset.probes:
         parts.append(Text("\nNot probed over SSH (external / client-owned).", style="dim"))
         found = evaluate(asset, None)
         styles = _fact_styles(found)
-        parts.append(_section("\nSites", [("php (web)", asset.php),
-                                          ("watched sites", _site_links(asset.sites))], styles)
-                     or Text(""))
+        parts.append(_section("\nWeb", [("php (web)", asset.php), sites], styles) or Text(""))
         return Group(*parts)
-    if r is None:
-        parts.append(Text("\nprobing…", style="dim"))
-        return Group(*parts)
-    if not r.ok:
-        parts.append(Text(f"\nprobe failed: {r.error}", style="red"))
+    if r is None or not r.ok:           # the sites are known and checked without the probe
+        parts.append(Text("\nprobing…", style="dim") if r is None else
+                     Text(f"\nprobe failed: {r.error}", style="red"))
+        parts.append(_section("\nWeb", [sites]) or Text(""))
         return Group(*parts)
 
     if raw:
@@ -326,10 +325,7 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
             ("htaccess php", _lines(r.all("htaccess_php_handler"))),
             ("docroot missing", _lines(r.all("docroot_missing"))),
         ], styles),
-        _section("\nWeb", [
-            ("watched sites", _site_links(asset.sites)),
-            ("nginx enabled", _lines(r.all("nginx_site"))),
-        ]),
+        _section("\nWeb", [sites]),
         _section("\nNetwork", [
             ("ipv4", _ipv4(r.all("ipv4"))),
             ("ipv6", _lines(r.all("ipv6"))),

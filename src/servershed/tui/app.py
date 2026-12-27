@@ -14,7 +14,7 @@ from textual.widget import Widget
 from textual.widgets import Footer, Header, ListItem, ListView, OptionList, Static
 from textual.widgets.option_list import Option
 
-from ..core import collect, latest, sites
+from ..core import collect, known, latest, sites
 from ..core.collect import ProbeResult
 from ..core.inventory import Asset, Client, Inventory
 from ..core.checks import evaluate
@@ -115,6 +115,7 @@ class ServershedApp(App):
         self._findings_of: str | None = None        # asset the list belongs to
         self.finding_index: dict[str, int] = {}     # selected finding per asset
         self._sem = asyncio.Semaphore(concurrency)
+        self._sites_error: str | None = None        # last one shown
 
     # ---------- layout ----------
     def compose(self) -> ComposeResult:
@@ -236,8 +237,24 @@ class ServershedApp(App):
         self._refresh_asset(asset)
         async with self._sem:
             r = await collect.probe(asset)
+        before = known.sites_of(asset)
+        known.update(asset, r)
+        self._saved_sites_error()
         self.results[asset.name] = r
         self._refresh_asset(asset)
+        added = [h for h in known.sites_of(asset) if h not in before]
+        if added:                       # the others are being checked already
+            self.run_worker(self._check_sites(asset, added), group="sites")
+
+    def _load_sites(self) -> None:
+        known.load()
+        self._saved_sites_error()
+
+    def _saved_sites_error(self) -> None:
+        """Say once that the saved sites can't be read or written."""
+        if known.error and known.error != self._sites_error:
+            self.notify(known.error, title="saved sites", severity="warning", timeout=10)
+        self._sites_error = known.error
 
     def _refresh_asset(self, asset: Asset) -> None:
         self.query_one("#estate", OptionList).replace_option_prompt(
@@ -254,29 +271,32 @@ class ServershedApp(App):
             for _, asset in self.inventory.assets():
                 self._refresh_asset(asset)
 
-    async def _check_sites(self, assets: list[Asset]) -> None:
-        """Watched sites from this machine (DNS, HTTPS, certificate); then re-evaluate."""
-        await sites.check([s for a in assets for s in a.sites])
-        for asset in assets:
-            self._refresh_asset(asset)
+    async def _check_sites(self, asset: Asset, hosts: list[str]) -> None:
+        """One asset's sites from this machine (DNS, HTTPS, certificate); then re-evaluate.
+        Per asset, so a dead site holds back only its own asset's results."""
+        await sites.check(hosts)
+        self._refresh_asset(asset)
 
-    def action_refresh_all(self) -> None:
-        assets = [a for _, a in self.inventory.assets()]
+    def _refresh(self, assets: list[Asset]) -> None:
+        self._load_sites()
         for asset in assets:
             if asset.probes:
                 self.run_worker(self._probe(asset), group="probe")
-        self.run_worker(self._check_sites(assets), group="sites")
+            hosts = known.sites_of(asset)
+            if hosts:
+                self.run_worker(self._check_sites(asset, hosts), group="sites")
+
+    def action_refresh_all(self) -> None:
+        self._refresh([a for _, a in self.inventory.assets()])
 
     def action_refresh(self) -> None:
         sel = self._selected()
-        if sel and sel[1].probes:
-            self.run_worker(self._probe(sel[1]), group="probe")
         if sel:
-            self.run_worker(self._check_sites([sel[1]]), group="sites")
+            self._refresh([sel[1]])
 
     # ---------- actions ----------
     def action_open_site(self, url: str) -> None:
-        """Clicked a watched site in the detail pane: open it in the browser."""
+        """Clicked a site in the detail pane: open it in the browser."""
         self.open_url(url)
         self.notify(f"opening {url}", timeout=2)
 

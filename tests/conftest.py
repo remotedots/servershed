@@ -23,3 +23,13 @@ def offline_sites(monkeypatch):
     from servershed.core import sites
     monkeypatch.setattr(sites, "_results", {})
     monkeypatch.setattr(sites, "check_one", lambda host: sites.Site(host))
+
+
+@pytest.fixture(autouse=True)
+def no_saved_sites(monkeypatch, tmp_path):
+    """Tests never read or write the user's saved sites."""
+    from servershed.core import known
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(known, "_saved", {})
+    monkeypatch.setattr(known, "_new", {})
+    monkeypatch.setattr(known, "error", None)

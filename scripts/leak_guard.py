@@ -4,6 +4,7 @@
 Search terms are built locally and never committed:
   * inventory.yaml (git-ignored): asset names, ssh aliases, sites, docroots,
     client names, plus HostName/User that `ssh -G <alias>` resolves to
+  * ~/.local/state/servershed/sites.yaml: sites servershed found in nginx
   * .servershed/denylist (git-ignored): extra terms, one per line, # comments
 
 Terms that also occur in inventory.example.yaml are not secret and are skipped.
@@ -16,6 +17,7 @@ Usage (from git hooks):
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -26,6 +28,8 @@ ROOT = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"],
 INVENTORY = ROOT / "inventory.yaml"
 EXAMPLE = ROOT / "inventory.example.yaml"
 DENYLIST = ROOT / ".servershed" / "denylist"
+SAVED_SITES = (Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+               / "servershed" / "sites.yaml")       # as in core/known.py
 MIN_LEN = 4
 # paths that must never be committed, even with git add -f
 FORBIDDEN_PATHS = [re.compile(p) for p in (
@@ -67,6 +71,17 @@ def inventory_terms() -> set[str]:
     return terms
 
 
+def saved_site_terms() -> set[str]:
+    if not SAVED_SITES.exists():
+        return set()
+    try:
+        import yaml
+    except ImportError:
+        return set()                    # inventory_terms() has said so
+    data = yaml.safe_load(SAVED_SITES.read_text()) or {}
+    return {str(h) for hosts in data.values() for h in hosts or []}
+
+
 def denylist_terms() -> set[str]:
     if not DENYLIST.exists():
         return set()
@@ -76,7 +91,7 @@ def denylist_terms() -> set[str]:
 
 def all_terms() -> list[str]:
     example = EXAMPLE.read_text().lower() if EXAMPLE.exists() else ""
-    terms = inventory_terms() | denylist_terms()
+    terms = inventory_terms() | saved_site_terms() | denylist_terms()
     return sorted({t for t in terms
                    if len(t) >= MIN_LEN and t.lower() not in example
                    and t.lower() not in {"root", "user", "admin"}}, key=str.lower)

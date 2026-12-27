@@ -28,8 +28,11 @@ Grey header or selection bar inside tmux: tmux isn't passing full colour through
 Rule: the tool never changes a host. The probe is POSIX sh, no sudo, piped over the
 system `ssh` (uses ~/.ssh/config). Assets with `kind: external` / `probe: false` are never ssh'd.
 
-Watched sites (`sites:` in the inventory) are checked from your machine on refresh: a DNS
-lookup and one HTTPS `HEAD /` each, for the certificate and the answer.
+Sites are checked from your machine at startup and on refresh: a DNS lookup and one HTTPS
+`HEAD /` each, for the certificate and the answer. On a VPS with nginx they come from its
+`server_name` lines; `sites:` in the inventory is for everything else (shared hosting, external
+assets, other web servers). Sites found in nginx are saved in `~/.local/state/servershed/sites.yaml`,
+so one that disappears from nginx gets a warning. Removed it on purpose? Delete its line there.
 
 The only other network access: once a day the TUI asks api.wordpress.org,
 updates.drupal.org and endoflife.date for the current WordPress and Drupal releases
@@ -54,5 +57,5 @@ A pre-commit and commit-msg hook block commits that contain real estate data. En
     git config core.hooksPath .githooks
 
 Terms come from your git-ignored `inventory.yaml` (names, ssh aliases and what `ssh -G` resolves them
-to, sites, docroots) plus `.servershed/denylist` (git-ignored, one term per line). Terms that also
+to, sites, docroots), the saved sites (see above) and `.servershed/denylist` (git-ignored, one term per line). Terms that also
 appear in `inventory.example.yaml` are skipped. Check with `.venv/bin/python scripts/leak_guard.py terms`.
