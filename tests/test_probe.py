@@ -117,3 +117,20 @@ def test_ssh_errors_from_the_debug_log_still_reach_the_user(monkeypatch, tmp_pat
     monkeypatch.setenv("PATH", f"{tmp_path}:{__import__('os').environ['PATH']}")
     r = asyncio.run(collect.probe(Asset(name="a", kind="vps", ssh="a")))
     assert not r.ok and r.error == "ssh: Could not resolve hostname a: Name or service not known"
+
+
+def test_probe_reports_each_topic_and_drops_the_marker_lines(monkeypatch, tmp_path):
+    import asyncio
+    from servershed.core import collect
+    from servershed.core.inventory import Asset
+    fake = tmp_path / "ssh"         # runs the topic lines of the real script, not the snippets
+    fake.write_text('#!/bin/sh\ngrep "^kv probe_topic " | sed "s/^kv probe_topic /probe_topic=/"\n'
+                    'printf "kernel=6.1.0-1-amd64\\nprobe_done=1"\n')     # no newline at the end
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{__import__('os').environ['PATH']}")
+    seen = []
+    r = asyncio.run(collect.probe(Asset(name="a", kind="vps", ssh="a"),
+                                  on_topic=lambda *a: seen.append(a)))
+    n = len(collect._snippets())
+    assert [i for _, i, _ in seen] == list(range(1, n + 1)) and seen[0] == ("system", 1, n)
+    assert r.ok and "probe_topic" not in r.raw and r.get("kernel") == "6.1.0-1-amd64"

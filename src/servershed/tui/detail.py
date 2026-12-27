@@ -262,13 +262,17 @@ def findings_for(asset: Asset, r: ProbeResult | None, raw: bool = False) -> list
     return evaluate(asset, r if (r is not None and r.ok) else None)
 
 
-def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = False):
-    """The facts. The findings come below, as list items (finding_view)."""
+def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = False,
+           probing: str | None = None, checking: tuple[int, int] | None = None):
+    """The facts. The findings come below, as list items (finding_view).
+    `probing`: what a running probe is doing; `checking`: sites done, of how many."""
     head = Text()
     head.append(asset.name, style="bold")
     head.append(f"   {client.name} · {asset.kind.value}")
     if asset.provider:
         head.append(f" · {asset.provider}")
+    if checking:                        # on this line, so nothing moves when it goes away
+        head.append(f"   checking sites {checking[0]}/{checking[1]}…", style="dim")
     parts: list = [head, Text("")]
     if asset.notes:
         parts.append(Text(asset.notes, style="italic dim"))
@@ -283,7 +287,7 @@ def render(client: Client, asset: Asset, r: ProbeResult | None, raw: bool = Fals
         parts.append(_section("\nWeb", [("php (web)", asset.php), sites], styles) or Text(""))
         return Group(*parts)
     if r is None or not r.ok:           # the sites are known and checked without the probe
-        parts.append(Text("\nprobing…", style="dim") if r is None else
+        parts.append(Text(f"\n{probing or 'probing…'}", style="dim") if r is None else
                      Text(f"\nprobe failed: {r.error}", style="red"))
         parts.append(_section("\nWeb", [sites]) or Text(""))
         return Group(*parts)

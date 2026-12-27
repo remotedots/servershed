@@ -116,6 +116,8 @@ class ServershedApp(App):
         self.finding_index: dict[str, int] = {}     # selected finding per asset
         self._sem = asyncio.Semaphore(concurrency)
         self._sites_error: str | None = None        # last one shown
+        self.probing: dict[str, str] = {}           # asset -> what its probe is doing
+        self.checking: dict[str, tuple[int, int]] = {}   # asset -> sites done, of how many
 
     # ---------- layout ----------
     def compose(self) -> ComposeResult:
@@ -172,7 +174,8 @@ class ServershedApp(App):
             return
         client, asset = sel
         r = self.results.get(asset.name)
-        self.query_one("#detail", Static).update(detail.render(client, asset, r, self.raw))
+        self.query_one("#detail", Static).update(detail.render(
+            client, asset, r, self.raw, self.probing.get(asset.name), self.checking.get(asset.name)))
         found = detail.findings_for(asset, r, self.raw)
         if (asset.name, found) != (self._findings_of, self.findings):
             self.call_later(self._fill_findings, asset.name, found)
@@ -233,10 +236,15 @@ class ServershedApp(App):
 
     # ---------- probing ----------
     async def _probe(self, asset: Asset) -> None:
+        def on_topic(topic: str, i: int, n: int) -> None:
+            self.probing[asset.name] = f"probing {i}/{n}: {topic}…"
+            self._show_if_selected(asset)
+
         self.results[asset.name] = None
+        self.probing[asset.name] = "connecting…"
         self._refresh_asset(asset)
         async with self._sem:
-            r = await collect.probe(asset)
+            r = await collect.probe(asset, on_topic=on_topic)
         before = known.sites_of(asset)
         known.update(asset, r)
         self._saved_sites_error()
@@ -260,6 +268,9 @@ class ServershedApp(App):
         self.query_one("#estate", OptionList).replace_option_prompt(
             asset.name, self._label(asset))
         self._update_subtitle()
+        self._show_if_selected(asset)
+
+    def _show_if_selected(self, asset: Asset) -> None:
         sel = self._selected()
         if sel and sel[1].name == asset.name:
             self._show()
@@ -274,7 +285,16 @@ class ServershedApp(App):
     async def _check_sites(self, asset: Asset, hosts: list[str]) -> None:
         """One asset's sites from this machine (DNS, HTTPS, certificate); then re-evaluate.
         Per asset, so a dead site holds back only its own asset's results."""
-        await sites.check(hosts)
+        def count(done: int, total: int) -> None:
+            # added up: sites found by the probe can join a check that's still running
+            d, t = self.checking.get(asset.name, (0, 0))
+            self.checking[asset.name] = (d + done, t + total)
+            if d + done == t + total:
+                del self.checking[asset.name]
+            self._show_if_selected(asset)
+
+        count(0, len(hosts))
+        await sites.check(hosts, on_done=lambda: count(1, 0))
         self._refresh_asset(asset)
 
     def _refresh(self, assets: list[Asset]) -> None:

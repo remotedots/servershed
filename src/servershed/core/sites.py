@@ -10,6 +10,7 @@ import socket
 import ssl
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from typing import Callable
 
 TIMEOUT = 10
 
@@ -74,10 +75,15 @@ def check_one(host: str) -> Site:
     return site
 
 
-async def check(hosts: list[str]) -> dict[str, Site]:
-    """Check these hosts in parallel (threads: socket and ssl block) and cache them."""
-    hosts = list(dict.fromkeys(hosts))
-    done = await asyncio.gather(*(asyncio.to_thread(check_one, h) for h in hosts))
+async def check(hosts: list[str], on_done: Callable[[], None] = lambda: None) -> dict[str, Site]:
+    """Check these hosts in parallel (threads: socket and ssl block) and cache them.
+    `on_done` is called after each one."""
+    async def one(host: str) -> Site:
+        site = await asyncio.to_thread(check_one, host)
+        on_done()
+        return site
+
+    done = await asyncio.gather(*(one(h) for h in dict.fromkeys(hosts)))
     for s in done:
         _results[s.host] = s
     return {s.host: s for s in done}

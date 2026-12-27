@@ -180,3 +180,38 @@ def test_a_slow_site_holds_back_only_its_own_asset(monkeypatch):
         await app.workers.wait_for_complete()
         assert tui_app.status(slow, None) == "crit"
     run_app(Inventory(clients=[Client(name="c", assets=[slow, fast])]), check)
+
+
+def test_progress_of_probe_and_site_checks_is_shown(monkeypatch):
+    import threading
+    release, go_on = threading.Event(), asyncio.Event()
+
+    def check_one(host):
+        if host == "slow.example":
+            release.wait(10)
+        return sites.Site(host)
+
+    async def probe(asset, on_topic, **kw):
+        on_topic("updates", 4, 13)
+        await go_on.wait()
+        return mk(base())
+    monkeypatch.setattr(sites, "check_one", check_one)
+    monkeypatch.setattr(collect, "probe", probe)
+    a = Asset(name="v", kind="vps", ssh="v", sites=["fast.example", "slow.example"])
+
+    async def check(app, pilot):
+        def screen():
+            return app.export_screenshot().replace("&#160;", " ")
+        try:
+            for _ in range(100):
+                await pilot.pause(0.02)
+                if "checking sites 1/2" in screen():
+                    break
+            assert "checking sites 1/2" in screen() and "probing 4/13: updates" in screen()
+        finally:
+            release.set()
+            go_on.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert "checking sites" not in screen() and "probing" not in screen()
+    run_app(Inventory(clients=[Client(name="c", assets=[a])]), check)

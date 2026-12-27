@@ -11,7 +11,7 @@ FIX = Path(__file__).parent / "fixtures"
 MAP = {"vps-main": "example-vps.txt", "kade-shared": "example-shared.txt"}
 
 
-async def fake_probe(asset, timeout=90):
+async def fake_probe(asset, **kw):
     await asyncio.sleep(0)
     raw = (FIX / MAP[asset.name]).read_text()
     return ProbeResult(asset.name, ok=True, facts=parse(raw), raw=raw, seconds=0.1)

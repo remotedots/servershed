@@ -9,21 +9,27 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from importlib.resources import files
+from typing import Callable
 
 from .inventory import Asset
 
+OnTopic = Callable[[str, int, int], None]       # topic that starts now, its number, how many
+
+
+def _snippets() -> dict[str, str]:
+    from .checks import TOPICS          # late: checks imports this module
+    base = files("servershed.core.checks")
+    return {t: base.joinpath(t, "probe.sh").read_text().rstrip() for t in TOPICS
+            if base.joinpath(t, "probe.sh").is_file()}
 
 
 def build_probe() -> str:
     """One script for one ssh session: the head (kv, has, probe_version), each topic's
-    probe.sh in its own subshell (a failing topic can't cut off the rest), probe_done."""
-    from .checks import TOPICS          # late: checks imports this module
-    base = files("servershed.core.checks")
-    parts = [base.joinpath("probe_head.sh").read_text()]
-    for topic in TOPICS:
-        snippet = base.joinpath(topic, "probe.sh")
-        if snippet.is_file():
-            parts.append(f"(\n{snippet.read_text().rstrip()}\n)\n")
+    probe.sh in its own subshell (a failing topic can't cut off the rest), probe_done.
+    A probe_topic line announces each topic: progress only, dropped from the output."""
+    parts = [files("servershed.core.checks").joinpath("probe_head.sh").read_text()]
+    for topic, snippet in _snippets().items():
+        parts.append(f"kv probe_topic {topic}\n(\n{snippet}\n)\n")
     parts.append("kv probe_done 1\n")
     return "\n".join(parts)
 
@@ -77,19 +83,58 @@ def offered_methods(ssh_log: str) -> str | None:
     return m.group(1) if m else None
 
 
-async def probe(asset: Asset, timeout: float = 90) -> ProbeResult:
+async def _talk(proc: asyncio.subprocess.Process, script: str,
+                on_topic: OnTopic | None) -> tuple[str, str]:
+    """Send the script, read stdout as it comes; returns stdout (without the probe_topic
+    lines) and stderr once the process has ended."""
+    topics = list(_snippets())
+    lines: list[str] = []
+
+    def take(line: bytes) -> None:
+        text = line.decode(errors="replace")
+        key, _, topic = text.strip().partition("=")
+        if key != "probe_topic":
+            lines.append(text)
+        elif on_topic and topic in topics:
+            on_topic(topic, topics.index(topic) + 1, len(topics))
+
+    async def send() -> None:
+        try:
+            proc.stdin.write(script.encode())
+            await proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            pass                        # ssh gave up early: its error is reported
+        proc.stdin.close()
+
+    async def receive() -> None:
+        rest = b""
+        while chunk := await proc.stdout.read(65536):
+            *whole, rest = (rest + chunk).split(b"\n")
+            for line in whole:
+                take(line + b"\n")
+        if rest:
+            take(rest)
+
+    _, _, err = await asyncio.gather(send(), receive(), proc.stderr.read())
+    await proc.wait()
+    return "".join(lines), err.decode(errors="replace")
+
+
+async def probe(asset: Asset, timeout: float = 90,
+                on_topic: OnTopic | None = None) -> ProbeResult:
     if not asset.probes:
         return ProbeResult(asset.name, ok=False, error="probe disabled")
     start = time.monotonic()
     fd, log = tempfile.mkstemp(prefix="servershed-ssh-", suffix=".log")
     os.close(fd)
     try:
-        return await _probe(asset, timeout, start, log)
+        return await _probe(asset, timeout, start, log, on_topic)
     finally:
         os.unlink(log)
 
 
-async def _probe(asset: Asset, timeout: float, start: float, log: str) -> ProbeResult:
+async def _probe(asset: Asset, timeout: float, start: float, log: str,
+                 on_topic: OnTopic | None) -> ProbeResult:
     # -v -E: ssh's debug lines go to the log file (for the offered auth methods), so
     # stderr keeps only real errors
     proc = await asyncio.create_subprocess_exec(
@@ -100,13 +145,12 @@ async def _probe(asset: Asset, timeout: float, start: float, log: str) -> ProbeR
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        out, err = await asyncio.wait_for(proc.communicate(build_probe().encode()), timeout)
+        raw, err = await asyncio.wait_for(_talk(proc, build_probe(), on_topic), timeout)
     except asyncio.TimeoutError:
         proc.kill()
         await proc.wait()
         return ProbeResult(asset.name, ok=False, error=f"timeout after {timeout:.0f}s",
                            seconds=time.monotonic() - start)
-    raw = out.decode(errors="replace")
     with open(log, errors="replace") as f:
         ssh_log = f.read()
     offered = offered_methods(ssh_log)
@@ -118,7 +162,7 @@ async def _probe(asset: Asset, timeout: float, start: float, log: str) -> ProbeR
     if proc.returncode != 0 or not done:
         # with -E, ssh writes its own errors to the log too: its last non-debug line
         said = [l for l in ssh_log.splitlines() if l.strip() and not l.startswith("debug")]
-        error = (err.decode(errors="replace").strip().splitlines() or said or
+        error = (err.strip().splitlines() or said or
                  [f"ssh exit {proc.returncode}"])[-1]
     return ProbeResult(asset.name, ok=done, facts=facts, error=error, raw=raw,
                        seconds=time.monotonic() - start)
