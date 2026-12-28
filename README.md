@@ -1,66 +1,99 @@
 # servershed
 
-Local, read-only overview of VPSes and shared-hosting accounts. TUI first (Textual), CLI later.
+All the servers, shared-hosting accounts and websites you look after, in one terminal window:
+what's outdated or broken, and the command to fix it.
 
-![servershed design mockup: client and site tree on the left, findings with suggested commands on the right, an SSH session in a tmux pane below](docs/mockup.png)
+![servershed: clients and their servers on the left; on the right one server's details, its findings with suggested commands, and what changed in the last 7 days](docs/screenshot.png)
 
-*Design mockup with fictional data: this is where servershed is heading, not what it looks like today.
-The `p` paste of a finding's command into the ssh pane is not built yet.*
+*The real app, with fictional servers.*
 
-    python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-    .venv/bin/servershed                 # TUI: r refresh, R refresh all, s ssh, v raw facts, q quit
-                                         # in its own tmux session (if tmux is installed): s opens
-                                         # ssh in a pane below; a second start re-attaches
-    .venv/bin/servershed --no-tmux       # same, in this terminal (s: ssh full screen)
-    ln -s "$PWD/.venv/bin/servershed" ~/.local/bin/servershed
-                                         # then `servershed [probe|lint]` from any directory; from
-                                         # a source checkout the repo's inventory.yaml comes last
-    .venv/bin/servershed --dev           # same, app.tcss reloads live on save
-    .venv/bin/watchfiles --filter servershed.devtools.CodeFilter '.venv/bin/servershed --dev' src
-                                         # restart on .py/.sh saves; app.tcss stays live
-    .venv/bin/servershed lint                 # validate inventory.yaml
-    .venv/bin/servershed probe [asset...]     # run the read-only probe, print raw facts
-    .venv/bin/servershed probe --save tests/fixtures/local   # real output, git-ignored
+- **Grouped by client.** VPSes, shared hosting and sites hosted elsewhere, side by side.
+- **Nothing to install on the servers.** It uses your own `ssh` and `~/.ssh/config`.
+- **Read-only.** It never changes a server. It suggests commands; you decide whether to run them.
+- **Local.** No account and no cloud service. Your data stays on your machine.
 
-Grey header or selection bar inside tmux: tmux isn't passing full colour through. Add
-`set -as terminal-features ',xterm*:RGB'` to `~/.tmux.conf` and restart tmux.
+It's for freelancers and small agencies who look after a mix of servers for several clients. It
+checks when you open it or refresh; it doesn't run in the background or send alerts.
 
-Rule: the tool never changes a host. The probe is POSIX sh, no sudo, piped over the
-system `ssh` (uses ~/.ssh/config). Assets with `kind: external` / `probe: false` are never ssh'd.
+## What it checks
 
-Sites are checked from your machine at startup and on refresh: a DNS lookup and one HTTPS
-`HEAD /` each, for the certificate and the answer. On a VPS with nginx they come from its
-`server_name` lines; `sites:` in the inventory is for everything else (shared hosting, external
-assets, other web servers). Sites found in nginx are saved in `~/.local/state/servershed/sites.yaml`,
-so one that disappears from nginx gets a warning. Removed it on purpose? Delete its line there.
+- **System:** pending updates, reboots and end of support (Debian and Ubuntu), failed services
+- **Security:** automatic updates, SSH password login, firewall, Docker ports that bypass ufw
+- **Software:** end of support for PHP, WordPress and Drupal versions, Docker containers
+- **Sites:** DNS, HTTPS and certificates
 
-Results are kept for a year in `~/.local/state/servershed/history.sqlite` (readable only by you),
-so the TUI starts with the last ones, their marks dim until the refresh is through. An unreachable
-server still shows its last known details. Below the findings: what changed in the last 7 days
-(reboots, kernel, PHP, WordPress, Drupal and package updates so far). Deleting the file only loses the history.
+It also shows what changed in the last 7 days: reboots, and kernel, PHP, WordPress, Drupal and
+package updates.
 
-The only other network access: once a day the TUI asks api.wordpress.org,
-updates.drupal.org and endoflife.date for the current WordPress and Drupal releases
-and Drupal's end-of-support dates (public data only,
-nothing about your hosts is sent), cached in `~/.cache/servershed/latest.json`.
-Offline, the last cached answer is used.
+## Install
 
-Inventory lookup: `-i PATH`, then `$SERVERSHED_INVENTORY`, then `./inventory.yaml`,
-then `~/.config/servershed/inventory.yaml`.
+You need Python 3.11 or newer, [pipx](https://pipx.pypa.io), and servers you can log in to with an
+SSH key without typing a password. With tmux installed, `s` opens SSH in a pane below the app.
 
-Sensitive data stays out of git: `inventory.yaml`, `tests/fixtures/local/`, any `*.sqlite`
-history and `.servershed/` cache are ignored. Start from `inventory.example.yaml`.
+    pipx install git+https://github.com/remotedots/servershed
+
+Then list your servers, starting from the example:
+
+    mkdir -p ~/.config/servershed
+    curl -o ~/.config/servershed/inventory.yaml https://raw.githubusercontent.com/remotedots/servershed/main/inventory.example.yaml
+
+Edit that file. This is enough for one server:
+
+```yaml
+clients:
+  - name: Studio Kade
+    assets:
+      - name: kade-web
+        kind: vps          # or: shared, external (never logged in to)
+        ssh: kade-web      # a host from your ~/.ssh/config
+```
+
+Sites on a VPS with nginx are found automatically. List the others under `sites:`. The
+[example inventory](inventory.example.yaml) shows every option.
+
+## Use
+
+    servershed                       # start
+    servershed --no-tmux             # start without its own tmux session
+    servershed lint                  # check the inventory for mistakes
+    servershed probe [name...]       # print the raw facts instead
+
+| Key | |
+|---|---|
+| `↑` `↓` | choose a server |
+| `Tab` / `Esc` | go to the findings / back |
+| `c` | copy the selected finding's command |
+| `s` | open SSH to the server |
+| `r` / `R` | refresh this one / all |
+| `v` | show the raw facts |
+| `q` | quit |
+
+The marks: `●` ok, `▲` warning, `■` needs action now, `✖` unreachable, `○` not logged in to.
+
+**Header or selection bar grey inside tmux?** Add `set -as terminal-features ',xterm*:RGB'` to
+`~/.tmux.conf` and restart tmux.
+
+## What it connects to
+
+- **Your servers**, over SSH: a small shell script that only reads, without sudo. Assets marked
+  `kind: external` or `probe: false` are never logged in to.
+- **Your sites**, from your machine: a DNS lookup and one HTTPS request each.
+- **api.wordpress.org, updates.drupal.org and endoflife.date**, once a day, for current versions
+  and end-of-support dates. Nothing about your servers is sent.
+
+## Where it keeps things
+
+| | |
+|---|---|
+| `~/.config/servershed/inventory.yaml` | your servers. `-i FILE`, `$SERVERSHED_INVENTORY` and `./inventory.yaml` come first |
+| `~/.local/state/servershed/history.sqlite` | results of the last year, readable only by you. Safe to delete: you only lose the history |
+| `~/.local/state/servershed/sites.yaml` | sites found in nginx. You get a warning when one disappears; if you removed it on purpose, delete its line |
+| `~/.cache/servershed/latest.json` | the current versions, also used when you're offline |
+
+## Development
+
+See [docs/development.md](docs/development.md).
 
 ## License
 
-Apache-2.0, see `LICENSE`.
-
-## Leak guard
-
-A pre-commit and commit-msg hook block commits that contain real estate data. Enable once per clone:
-
-    git config core.hooksPath .githooks
-
-Terms come from your git-ignored `inventory.yaml` (names, ssh aliases and what `ssh -G` resolves them
-to, sites, docroots), the saved sites (see above) and `.servershed/denylist` (git-ignored, one term per line). Terms that also
-appear in `inventory.example.yaml` are skipped. Check with `.venv/bin/python scripts/leak_guard.py terms`.
+Apache-2.0, see [LICENSE](LICENSE).
