@@ -97,8 +97,14 @@ def all_terms() -> list[str]:
                    and t.lower() not in {"root", "user", "admin"}}, key=str.lower)
 
 
+# this repo's own public address (install and clone commands): no leak
+OWN_REPO = re.compile("(" + "|".join(map(re.escape, (
+    "github.com/remotedots/servershed",
+    "raw.githubusercontent.com/remotedots/servershed"))) + r")(?![\w-])")
+
+
 def scan(text: str, terms: list[str]) -> list[str]:
-    low = text.lower()
+    low = OWN_REPO.sub("", text.lower())
     return [t for t in terms if t.lower() in low]
 
 
